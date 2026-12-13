@@ -29,8 +29,8 @@ instead of only opening a box to type it.
 
 ## Approaches
 
-Only one sensible way: a new `POST /api/generate-ipa` route that asks the configured
-Gemini model (`GEMINI_MODEL`) and returns the text, which the page saves through the
+Only one sensible way: a new `POST /api/generate-ipa` route that asks
+`gemini-3.5-flash-lite` (pinned for low latency, whatever `GEMINI_MODEL` says) and returns the text, which the page saves through the
 same update call a typed IPA uses. Gemini is already set up this way for translations
 and sample sentences. A dictionary lookup was offered and declined: more code, an
 outside service, and no phrases.

@@ -4,6 +4,9 @@ IPA for the vocab page's IPA button: the Gemini prompt and the reply clean-up.
 
 import re
 
+# Always Flash-Lite, for its low latency, whatever GEMINI_MODEL says
+IPA_MODEL = "gemini-3.5-flash-lite"
+
 # words.ipa is VARCHAR(255)
 MAX_IPA_LENGTH = 255
 

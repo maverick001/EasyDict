@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - American (General American) IPA, between slashes, one transcription, also for phrases.
-- Model is `GEMINI_MODEL`. Button keeps its size, label and colours.
+- Model is `gemini-3.5-flash-lite`. Button keeps its size, label and colours.
 - A green button never regenerates; it opens or closes the edit box.
 - No JSON 500 without `report_api_error(e)`. Never write to the live database while testing.
 

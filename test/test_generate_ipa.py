@@ -79,10 +79,12 @@ def generate(monkeypatch):
     return run
 
 
-def test_route_returns_the_ipa(generate):
+def test_route_returns_the_ipa(generate, monkeypatch):
+    # IPA stays on Flash-Lite whatever the general model setting says
+    monkeypatch.setitem(module.app.config, 'GEMINI_MODEL', 'gemini-4-hydrogen')
     response = generate('/ˈskɛdʒul/')
     assert response.get_json() == {'success': True, 'ipa': '/ˈskɛdʒul/'}
-    assert generate.calls[0][0] == module.app.config['GEMINI_MODEL']
+    assert generate.calls[0][0] == 'gemini-3.5-flash-lite'
 
 
 def test_route_reports_an_unusable_reply(generate):

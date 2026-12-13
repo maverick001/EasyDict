@@ -40,7 +40,7 @@ from utils.sample_prompts import build_sample_prompt, build_retry_prompt
 from utils.quiz_options import EXTRA_OPTIONS, build_options_prompt, parse_options_reply
 from utils.word_match import sentence_uses_word
 from utils.word_types import parse_word_types
-from utils.ipa import build_ipa_prompt, extract_ipa
+from utils.ipa import IPA_MODEL, build_ipa_prompt, extract_ipa
 from utils.monitoring import (
     init_sentry,
     get_openai_class,
@@ -3121,7 +3121,7 @@ def generate_ipa():
 
         response = create_gemini_completion(
             gemini_client(),
-            app.config["GEMINI_MODEL"],
+            IPA_MODEL,
             build_ipa_prompt(word),
             "generate-ipa",
         )
