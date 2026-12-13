@@ -5,6 +5,8 @@
 ### Changed
 - **One-Click IPA**: on the vocab page, clicking the grey IPA button now generates the word's American IPA with Gemini-3.5-Flash-Lite, saves it, shows it beside the word and turns the button green. Clicking a green button opens the box to edit it (press Enter to save), and never regenerates it; clear the box and press Enter to remove the IPA and generate again. A word with no IPA can no longer be typed in by hand until one has been generated.
 - **More Varied Sample Sentences**: Generate now shows Gemini the sample sentences a word already has and asks for a different situation and sentence structure, so clicking it again no longer gives near-copies. The first sentence for a word works as before.
+### Added
+- **Generate An Image Of The Word**: a new ✨ Generate Image button next to 📷 Attach Image in the Add New Word popup, and a ✨ Generate button in the Add Image popup (opened from a word's image button, Replace or Add another), ask Gemini-3.1-Flash-Lite-Image for a simple, realistic photo of the word, using its Chinese translation to pick the right meaning. It takes about 5 seconds. The picture shows as a preview first: Save Image (or Attach Image for a new word) keeps it, 🔄 Regenerate draws another, and Cancel keeps nothing. Pictures are about 640 pixels wide, so they load quickly.
 
 
 ## [5.2] - 2026-12-12
