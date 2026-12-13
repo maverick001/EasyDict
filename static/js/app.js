@@ -15,6 +15,7 @@ const AppState = {
     isEditingTranslation: false,
     isEditingSample: false,
     isEditingWord: false,
+    ipaPending: new Set(), // ids of words whose IPA is being generated
     categories: [], // Store categories globally
     wordHistory: [],  // Store modification history for current word
     dailyProgress: 0,  // Daily activity counter (resets at midnight)
@@ -528,7 +529,7 @@ function setupEventListeners() {
     });
 
     // IPA Events
-    Elements.ipaWordBtn.addEventListener('click', toggleIpaDropdown);
+    Elements.ipaWordBtn.addEventListener('click', handleIpaButtonClick);
     Elements.ipaInput.addEventListener('keypress', (e) => {
         if (e.key === 'Enter') saveIpa();
     });
@@ -1569,16 +1570,8 @@ function displayWord(wordData) {
     // Set word content
     Elements.wordDisplay.textContent = wordData.word;
 
-    // Check if IPA exists and update button styling
-    if (wordData.ipa && wordData.ipa.trim() !== '') {
-        Elements.ipaWordBtn.classList.add('btn-ipa-has-content');
-        Elements.ipaWordBtn.title = `IPA: ${wordData.ipa}`;
-        Elements.ipaInput.value = wordData.ipa;
-    } else {
-        Elements.ipaWordBtn.classList.remove('btn-ipa-has-content');
-        Elements.ipaWordBtn.title = "Add IPA";
-        Elements.ipaInput.value = '';
-    }
+    renderIpaButton();
+    Elements.ipaInput.value = wordData.ipa || '';
     showWordIpa(wordData.ipa);
 
     // Display review count
@@ -1971,6 +1964,95 @@ function toggleIpaDropdown() {
  */
 function showWordIpa(ipa) {
     Elements.wordIpaDisplay.textContent = (ipa || '').trim();
+    // The IPA sits beside the word and moves it, so the category pills follow
+    alignWordCategories();
+}
+
+/**
+ * Draw the IPA button for the word on screen: green when it has IPA, busy while
+ * its IPA is being generated.
+ */
+function renderIpaButton() {
+    const button = Elements.ipaWordBtn;
+    const ipa = (AppState.currentWord?.ipa || '').trim();
+    const busy = AppState.ipaPending.has(AppState.currentWord?.id);
+
+    // Hold the width while the label is "…", so the button keeps its size
+    if (!busy) {
+        button.style.width = '';
+    } else if (!button.disabled) {
+        button.style.width = `${button.offsetWidth}px`;
+    }
+    button.disabled = busy;
+    button.textContent = busy ? '…' : 'IPA';
+    button.classList.toggle('btn-ipa-has-content', Boolean(ipa));
+    button.title = ipa ? `IPA: ${ipa}` : 'Generate IPA';
+}
+
+/**
+ * The IPA button: generates IPA for a word that has none, and opens the edit box
+ * for a word that has some (it never overwrites saved IPA).
+ */
+async function handleIpaButtonClick() {
+    if (!AppState.currentWord) return;
+
+    if ((AppState.currentWord.ipa || '').trim()) {
+        toggleIpaDropdown();
+    } else {
+        await generateIpa();
+    }
+}
+
+/**
+ * Generate and save IPA for the word on screen. The result belongs to the word
+ * that was clicked, even if another one is showing by the time it arrives.
+ */
+async function generateIpa() {
+    const { id, word } = AppState.currentWord;
+    if (AppState.ipaPending.has(id)) return;
+
+    AppState.ipaPending.add(id);
+    renderIpaButton();
+
+    try {
+        const response = await fetch('/api/generate-ipa', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ word })
+        });
+        const generated = await response.json();
+        if (!generated.success) {
+            showError(generated.error || 'Failed to generate IPA');
+            return;
+        }
+
+        // Renamed while we waited: this IPA is for the old spelling
+        if (AppState.currentWord?.id === id && AppState.currentWord.word !== word) return;
+
+        const saveResponse = await fetch(`/api/words/${id}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ipa: generated.ipa })
+        });
+        const saved = await saveResponse.json();
+        if (!saved.success) {
+            showError(saved.error || 'Failed to save IPA');
+            return;
+        }
+
+        if (AppState.currentWord?.id === id) {
+            AppState.currentWord.ipa = generated.ipa;
+            Elements.ipaInput.value = generated.ipa;
+            showWordIpa(generated.ipa);
+            loadWordHistory(id);
+        }
+    } catch (error) {
+        console.error('Error generating IPA:', error);
+        showError('Network error while generating IPA');
+    } finally {
+        AppState.ipaPending.delete(id);
+        renderIpaButton();
+    }
 }
 
 /**
@@ -1993,14 +2075,7 @@ async function saveIpa() {
         AppState.currentWord.ipa = newIpa;
         showWordIpa(newIpa);
 
-        // Update styling
-        if (newIpa) {
-            Elements.ipaWordBtn.classList.add('btn-ipa-has-content');
-            Elements.ipaWordBtn.title = `IPA: ${newIpa}`;
-        } else {
-            Elements.ipaWordBtn.classList.remove('btn-ipa-has-content');
-            Elements.ipaWordBtn.title = "Add IPA";
-        }
+        renderIpaButton();
     }
 }
 
