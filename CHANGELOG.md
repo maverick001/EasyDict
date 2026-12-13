@@ -2,6 +2,8 @@
 
 
 ## [Unreleased]
+### Changed
+- **One-Click IPA**: on the vocab page, clicking the grey IPA button now generates the word's American IPA with Gemini, saves it, shows it beside the word and turns the button green. Clicking a green button opens the box to edit it (press Enter to save), and never regenerates it; clear the box and press Enter to remove the IPA and generate again. A word with no IPA can no longer be typed in by hand until one has been generated.
 
 
 ## [5.2] - 2026-12-12

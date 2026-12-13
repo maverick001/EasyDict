@@ -1,6 +1,10 @@
 """Generating a word's IPA from the IPA button on the vocab page."""
 
+import json
 import os
+import re
+import shutil
+import subprocess
 
 os.environ.setdefault('SKIP_DB', 'true')
 
@@ -109,3 +113,153 @@ def test_route_reports_a_failed_call(generate, monkeypatch):
     assert response.status_code == 500
     assert response.get_json() == {'success': False, 'error': 'boom'}
     assert len(reported) == 1
+
+
+# ---- The button, run in Node ----
+
+def read(*parts):
+    with open(os.path.join(module.app.root_path, *parts), encoding='utf-8') as f:
+        return f.read()
+
+
+# Stand-ins for the page. `scenario` then drives the real functions from app.js.
+HARNESS = """
+const log = { requests: [], errors: [], dropdownToggles: 0, history: [], aligned: 0 };
+const classes = new Set();
+const Elements = {
+    ipaWordBtn: {
+        textContent: 'IPA', title: '', disabled: false, offsetWidth: 41, style: {},
+        classList: {
+            toggle(name, on) { on ? classes.add(name) : classes.delete(name); },
+        },
+    },
+    ipaInput: { value: '' },
+    wordIpaDisplay: { textContent: '' },
+};
+const AppState = { currentWord: { id: 1, word: 'schedule', ipa: null }, ipaPending: new Set() };
+const replies = [];
+let onRequest = () => {};
+async function fetch(url, options) {
+    log.requests.push([options.method, url, JSON.parse(options.body)]);
+    onRequest(url);
+    const next = replies.shift();
+    if (next instanceof Error) throw next;
+    return { json: async () => next };
+}
+function showError(message) { log.errors.push(message); }
+function toggleIpaDropdown() { log.dropdownToggles += 1; }
+function loadWordHistory(id) { log.history.push(id); }
+function alignWordCategories() { log.aligned += 1; }
+function snapshot() {
+    const button = Elements.ipaWordBtn;
+    return {
+        ...log, green: classes.has('btn-ipa-has-content'), text: button.textContent,
+        disabled: button.disabled, width: button.style.width || '', title: button.title,
+        shown: Elements.wordIpaDisplay.textContent, input: Elements.ipaInput.value,
+        ipa: AppState.currentWord.ipa,
+    };
+}
+"""
+
+OK_GENERATED = "{ success: true, ipa: '/x/' }"
+
+
+def run_js(scenario):
+    node = shutil.which('node')
+    if not node:
+        pytest.skip('node not installed')
+    source = read('static', 'js', 'app.js')
+    functions = ''.join(
+        js_function(source, name)
+        for name in ('showWordIpa', 'renderIpaButton', 'handleIpaButtonClick', 'generateIpa')
+    )
+    script = f'{HARNESS}\n{functions}\n(async () => {{ {scenario}\nconsole.log(JSON.stringify(snapshot())); }})();'
+    result = subprocess.run([node, '-e', script], capture_output=True, text=True,
+                            encoding='utf-8', timeout=30)
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+def js_function(source, name):
+    """A top-level function from app.js, up to its closing brace."""
+    match = re.search(rf'^(?:async )?function {name}\(.*?^\}}', source, re.M | re.S)
+    assert match, f'app.js has no function {name}'
+    return match.group(0) + '\n'
+
+
+def test_a_grey_click_generates_saves_and_shows_the_ipa():
+    state = run_js(f"replies.push({OK_GENERATED}, {{ success: true }}); await handleIpaButtonClick();")
+    assert state['requests'] == [
+        ['POST', '/api/generate-ipa', {'word': 'schedule'}],
+        ['PUT', '/api/words/1', {'ipa': '/x/'}],
+    ]
+    assert (state['ipa'], state['shown'], state['input']) == ('/x/', '/x/', '/x/')
+    assert state['green'] and state['text'] == 'IPA' and not state['disabled']
+    assert state['width'] == ''
+    assert state['history'] == [1]
+    assert state['aligned'] == 1  # the IPA moves the word, so the categories re-centre
+    assert state['dropdownToggles'] == 0
+
+
+def test_a_green_click_only_toggles_the_edit_box():
+    state = run_js("AppState.currentWord.ipa = '/old/'; await handleIpaButtonClick();")
+    assert state['requests'] == []
+    assert state['dropdownToggles'] == 1
+
+
+def test_the_button_is_busy_and_keeps_its_width_while_generating():
+    state = run_js(f"""
+        replies.push({OK_GENERATED}, {{ success: true }});
+        let during;
+        onRequest = (url) => {{ during = during || snapshot(); }};
+        await handleIpaButtonClick();
+        const button = Elements.ipaWordBtn;
+        button.textContent = during.text; button.disabled = during.disabled; button.style.width = during.width;
+    """)
+    assert (state['text'], state['disabled'], state['width']) == ('…', True, '41px')
+
+
+@pytest.mark.parametrize('replies, error', [
+    ("{ success: false, error: 'no luck' }", 'no luck'),
+    ("new Error('offline')", 'Network error while generating IPA'),
+    (f"{OK_GENERATED}, {{ success: false, error: 'db down' }}", 'db down'),
+])
+def test_a_failure_leaves_the_button_grey_and_usable(replies, error):
+    state = run_js(f"replies.push({replies}); await handleIpaButtonClick();")
+    assert state['errors'] == [error]
+    assert not state['green'] and not state['disabled'] and state['text'] == 'IPA'
+    assert state['ipa'] is None and state['shown'] == ''
+    assert state['title'] == 'Generate IPA'
+
+
+def test_moving_to_another_word_saves_to_the_clicked_word_only():
+    state = run_js(f"""
+        replies.push({OK_GENERATED}, {{ success: true }});
+        onRequest = (url) => {{
+            if (url !== '/api/generate-ipa') return;
+            AppState.currentWord = {{ id: 2, word: 'other', ipa: null }};
+            renderIpaButton();
+        }};
+        await handleIpaButtonClick();
+    """)
+    assert state['requests'][1] == ['PUT', '/api/words/1', {'ipa': '/x/'}]
+    assert state['ipa'] is None and state['shown'] == '' and not state['green']
+    assert state['text'] == 'IPA' and not state['disabled']
+    assert state['history'] == []
+
+
+def test_a_word_renamed_during_generation_gets_no_ipa():
+    state = run_js(f"""
+        replies.push({OK_GENERATED});
+        onRequest = () => {{ AppState.currentWord.word = 'timetable'; }};
+        await handleIpaButtonClick();
+    """)
+    assert [request[0] for request in state['requests']] == ['POST']
+    assert state['ipa'] is None and not state['green'] and not state['disabled']
+
+
+def test_the_button_is_wired_up():
+    source = read('static', 'js', 'app.js')
+    assert "Elements.ipaWordBtn.addEventListener('click', handleIpaButtonClick);" in source
+    assert 'renderIpaButton();' in js_function(source, 'displayWord')
+    assert 'renderIpaButton();' in js_function(source, 'saveIpa')
