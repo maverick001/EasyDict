@@ -165,6 +165,7 @@ const Elements = {
 
     // Add Word Image Attachment
     attachScreenshotBtn: null,
+    generateScreenshotBtn: null,
     removeScreenshotBtn: null
 };
 
@@ -395,6 +396,7 @@ function cacheDOMElements() {
     Elements.pasteArea = document.getElementById('pasteArea');
     Elements.pastePreview = document.getElementById('pastePreview');
     Elements.uploadImageBtn = document.getElementById('uploadImageBtn');
+    Elements.generateImageBtn = document.getElementById('generateImageBtn');
     Elements.pasteStatus = document.getElementById('pasteStatus');
 
     // Display Modal
@@ -407,6 +409,7 @@ function cacheDOMElements() {
 
     // Add Word Image Attachment
     Elements.attachScreenshotBtn = document.getElementById('attachScreenshotBtn');
+    Elements.generateScreenshotBtn = document.getElementById('generateScreenshotBtn');
     Elements.removeScreenshotBtn = document.getElementById('removeScreenshotBtn');
 
     // Delete Word Modal
@@ -501,6 +504,7 @@ function setupEventListeners() {
     Elements.generateNewTransBtn.addEventListener('click', generateNewWordTranslation);
     Elements.toggleCategoryBtn.addEventListener('click', toggleNewCategoryInput);
     Elements.attachScreenshotBtn.addEventListener('click', openNewWordPasteModal);
+    Elements.generateScreenshotBtn.addEventListener('click', generateNewWordImage);
     Elements.removeScreenshotBtn.addEventListener('click', clearNewWordImage);
 
     // Search functionality
@@ -578,6 +582,7 @@ function setupEventListeners() {
     Elements.closePasteImageBtn.addEventListener('click', () => togglePasteModal(false));
     Elements.cancelPasteBtn.addEventListener('click', () => togglePasteModal(false));
     Elements.uploadImageBtn.addEventListener('click', uploadPastedImage);
+    Elements.generateImageBtn.addEventListener('click', generateImage);
 
     // Paste Event Listeners
     Elements.pasteArea.addEventListener('paste', handlePasteEvent);
@@ -807,7 +812,11 @@ function handleImageButtonClick() {
  */
 function togglePasteModal(show) {
     Elements.pasteImageModal.style.display = show ? 'block' : 'none';
+    // A picture still being drawn belongs to the modal as it was: drop it.
+    imageGenerationRun += 1;
     if (show) {
+        Elements.generateImageBtn.disabled = false;
+        Elements.generateImageBtn.textContent = GENERATE_IMAGE_LABEL;
         // Reset state
         currentPastedFile = null;
         Elements.pastePreview.src = '';
@@ -894,6 +903,91 @@ function showPasteError(message) {
     Elements.pasteStatus.textContent = message;
     Elements.pasteStatus.style.color = 'var(--error)';
     setTimeout(() => Elements.pasteStatus.textContent = '', 3000);
+}
+
+// Generate Image: Gemini draws the picture, the paste modal previews it, and
+// the modal's own Save / Attach button keeps it, exactly like a pasted image.
+const GENERATE_IMAGE_LABEL = '✨ Generate';
+const REGENERATE_IMAGE_LABEL = '🔄 Regenerate';
+
+// Bumped each time the paste modal opens or closes. A picture that arrives
+// for an older run is dropped, so it never lands in a later modal.
+let imageGenerationRun = 0;
+
+/**
+ * The word, and its translation, that the paste modal is adding a picture to:
+ * the Add New Word form in 'newWord' mode, otherwise the word on screen.
+ */
+function imageSubject() {
+    if (pasteModalMode === 'newWord') {
+        return {
+            word: Elements.newWord.value.trim(),
+            translation: Elements.newTranslation.value.trim()
+        };
+    }
+    const current = AppState.currentWord || {};
+    return {
+        word: (current.word || '').trim(),
+        translation: (current.translation || '').trim()
+    };
+}
+
+/**
+ * A data: URL as a File, so a generated picture uploads like a pasted one.
+ */
+function dataUrlToFile(dataUrl, name) {
+    const [header, base64] = dataUrl.split(',');
+    const type = header.slice(5).split(';')[0];
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return new File([bytes], name, { type });
+}
+
+/**
+ * Ask Gemini for a picture of the word and show it in the paste modal's
+ * preview. Nothing is saved: the user keeps it with Save / Attach, draws
+ * another with Regenerate, or drops it with Cancel.
+ */
+async function generateImage() {
+    const { word, translation } = imageSubject();
+    if (!word) {
+        showPasteError('⚠️ Please enter a word first');
+        return;
+    }
+
+    const run = ++imageGenerationRun;
+    Elements.generateImageBtn.disabled = true;
+    Elements.generateImageBtn.textContent = 'Generating...';
+    Elements.uploadImageBtn.disabled = true;
+    Elements.pasteStatus.textContent = `⏳ Drawing "${word}"...`;
+    Elements.pasteStatus.style.color = '';
+
+    let error = null;
+    try {
+        const response = await fetch('/api/generate-image', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ word, translation })
+        });
+        const data = await response.json();
+        if (run !== imageGenerationRun) return;
+
+        if (data.success && data.image) {
+            showPastedImage(dataUrlToFile(data.image, 'generated.jpg'));
+        } else {
+            error = data.error || 'Could not generate a picture';
+        }
+    } catch (e) {
+        if (run !== imageGenerationRun) return;
+        console.error('Error generating image:', e);
+        error = 'Network error while generating the picture';
+    }
+
+    Elements.generateImageBtn.disabled = false;
+    Elements.generateImageBtn.textContent = currentPastedFile ? REGENERATE_IMAGE_LABEL : GENERATE_IMAGE_LABEL;
+    Elements.uploadImageBtn.disabled = !currentPastedFile;
+    if (error) showPasteError(`❌ ${error}`);
 }
 
 /**
@@ -1111,6 +1205,20 @@ let newWordImageFile = null;
 function openNewWordPasteModal() {
     pasteModalMode = 'newWord';
     togglePasteModal(true);
+}
+
+/**
+ * The Add New Word modal's Generate Image button: open the image popup and
+ * start drawing straight away.
+ */
+async function generateNewWordImage() {
+    if (!Elements.newWord.value.trim()) {
+        Elements.addWordStatus.textContent = '⚠️ Please enter a word first';
+        Elements.addWordStatus.className = 'form-status error';
+        return;
+    }
+    openNewWordPasteModal();
+    await generateImage();
 }
 
 /**

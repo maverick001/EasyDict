@@ -103,6 +103,8 @@
                     <div class="form-group screenshot-row">
                         <button id="attachScreenshotBtn" class="btn btn-sm btn-secondary" type="button">📷 Attach
                             Image</button>
+                        <button id="generateScreenshotBtn" class="btn btn-sm btn-generate" type="button"
+                            title="Draw a picture of this word with Gemini">✨ Generate Image</button>
                         <button id="removeScreenshotBtn" class="btn btn-sm btn-cancel" type="button"
                             style="display: none;" title="Remove attached image">✕</button>
                     </div>
@@ -301,8 +303,8 @@
                 </div>
                 <div class="modal-body">
                     <p class="modal-hint">
-                        <span class="hint-desktop">Paste an image from your clipboard (Ctrl+V)</span>
-                        <span class="hint-mobile">Copy an image, then long-press the box below and tap Paste</span>
+                        <span class="hint-desktop">Paste an image from your clipboard (Ctrl+V), or click ✨ Generate</span>
+                        <span class="hint-mobile">Copy an image, then long-press the box below and tap Paste, or tap ✨ Generate</span>
                     </p>
 
                     <!-- On phones app.js makes this editable so a long press shows the
@@ -319,6 +321,8 @@
                     <div id="pasteStatus" class="form-status"></div>
                 </div>
                 <div class="modal-footer">
+                    <button id="generateImageBtn" class="btn btn-generate btn-sm" type="button"
+                        title="Draw a picture of this word with Gemini">✨ Generate</button>
                     <button id="uploadImageBtn" class="btn btn-primary" disabled>Save Image</button>
                     <button id="cancelPasteBtn" class="btn btn-cancel">Cancel</button>
                 </div>

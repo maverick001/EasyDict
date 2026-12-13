@@ -41,6 +41,7 @@ from utils.quiz_options import EXTRA_OPTIONS, build_options_prompt, parse_option
 from utils.word_match import sentence_uses_word
 from utils.word_types import parse_word_types
 from utils.ipa import IPA_MODEL, build_ipa_prompt, extract_ipa
+from utils import word_image_gen
 from utils.monitoring import (
     init_sentry,
     get_openai_class,
@@ -3146,6 +3147,64 @@ def generate_ipa():
         return jsonify({"success": False, "error": str(e)}), 500
     finally:
         flush_langfuse()
+
+
+@app.route("/api/generate-image", methods=["POST"])
+def generate_word_image():
+    """
+    A small, realistic picture of a word's meaning, drawn by Gemini. Nothing is
+    saved here: the page previews it and, when the user keeps it, sends it to
+    POST /api/words/<id>/image like a pasted image.
+
+    Request Body (JSON):
+        {
+            "word": "waterfall",
+            "translation": "瀑布"  # optional, picks the right sense of the word
+        }
+
+    Returns:
+        JSON with the picture as a JPEG data: URL in the 'image' field, or a 502
+        error when Gemini's reply holds no picture.
+    """
+    try:
+        data = request.get_json(silent=True) or {}
+        word = (data.get("word") or "").strip()
+        translation = (data.get("translation") or "").strip()
+
+        if not word:
+            return jsonify({"success": False, "error": "Word is required"}), 400
+
+        if not app.config["GEMINI_API_KEY"]:
+            return jsonify(
+                {
+                    "success": False,
+                    "error": "Gemini API Key not configured. Please set GOOGLE_API_KEY in .env file.",
+                }
+            ), 500
+
+        reply = word_image_gen.request_image(
+            app.config["GEMINI_API_KEY"],
+            word_image_gen.build_image_prompt(word, translation),
+        )
+        raw = word_image_gen.extract_image(reply)
+
+        if not raw:
+            return jsonify(
+                {
+                    "success": False,
+                    "error": "Gemini did not return a picture. Please click Generate again.",
+                }
+            ), 502
+        return jsonify(
+            {
+                "success": True,
+                "image": word_image_gen.to_data_url(word_image_gen.shrink_image(raw)),
+            }
+        )
+
+    except Exception as e:
+        report_api_error(e)
+        return jsonify({"success": False, "error": str(e)}), 500
 
 
 def drop_repeated_translation(text):
