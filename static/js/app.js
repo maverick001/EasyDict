@@ -2079,6 +2079,11 @@ async function saveIpa() {
     }
 }
 
+/** The stored example sentences, one per line, as a list. */
+function splitSentences(text) {
+    return (text || '').split('\n').map(line => line.trim()).filter(Boolean);
+}
+
 /**
  * Generate sample sentence using Ollama AI
  */
@@ -2101,7 +2106,8 @@ async function generateSampleSentence() {
             },
             body: JSON.stringify({
                 word: AppState.currentWord.word,
-                model: selectedModel
+                model: selectedModel,
+                existing: splitSentences(AppState.currentWord.example_sentence)
             })
         });
 
@@ -2372,7 +2378,7 @@ async function generateNewWordSample({ quiet = false } = {}) {
             headers: {
                 'Content-Type': 'application/json'
             },
-            body: JSON.stringify({ word: word })
+            body: JSON.stringify({ word: word, existing: splitSentences(Elements.newSample.value) })
         });
 
         const data = await response.json();

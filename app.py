@@ -3019,8 +3019,12 @@ def generate_sample_sentence():
 
     Request Body (JSON):
         {
-            "word": "example"
+            "word": "example",
+            "existing": ["An example sentence."]  # optional
         }
+
+    "existing" holds the word's current sentences; the new one is asked to
+    differ from them.
 
     Returns:
         JSON response with generated sentence. A sentence without the word is
@@ -3054,7 +3058,7 @@ def generate_sample_sentence():
 
         # The prompt depends on the model: hydrogen explains nouns, others
         # write a plain sentence (see utils/sample_prompts.py)
-        prompt = build_sample_prompt(model, word)
+        prompt = build_sample_prompt(model, word, data.get("existing"))
 
         rejected = ""
         attempt_prompt = prompt

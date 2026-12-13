@@ -40,21 +40,46 @@ Your last answer was: {sentence}
 It was rejected because it does not contain "{word}". Write a different sentence that contains "{word}"."""
 
 
+VARIETY_NOTE = """
+
+The learner already has these example sentences for "{word}":
+{sentences}
+Your new sentence must be clearly different from all of them: a different situation, a different subject and a different sentence structure. Do not start the same way or reuse their key phrases. Keep the same everyday meaning of "{word}" and the same level. All the rules above still apply."""
+
+# How many saved sentences are shown to the model, newest last, and how much of
+# each: enough to steer it away from them without growing the prompt for ever.
+MAX_EXISTING_SENTENCES = 8
+MAX_EXISTING_LENGTH = 300
+
+
 def build_retry_prompt(prompt, word, sentence):
     """The prompt again, saying why the last sentence was rejected."""
     return prompt + RETRY_NOTE.replace("{word}", word).replace("{sentence}", sentence)
 
 
-def build_sample_prompt(model, word):
+def build_sample_prompt(model, word, existing=None):
     """
     Build the example-sentence prompt for a model and a word.
 
     Args:
         model: Gemini model name from the request or config
         word: The word or phrase to use in the sentence
+        existing: The word's current example sentences, which the new one
+            should differ from. Anything but a list of text is ignored.
 
     Returns:
         The full prompt text
     """
     template = NOUN_AWARE_PROMPT if model == MODEL_FLASH_LITE else PLAIN_IELTS_PROMPT
-    return template.replace("{word}", word)
+    prompt = template.replace("{word}", word)
+
+    if not isinstance(existing, list):
+        return prompt
+    # One line each, so a stored sentence cannot pose as a new instruction line
+    sentences = [" ".join(s.split())[:MAX_EXISTING_LENGTH] for s in existing if isinstance(s, str)]
+    sentences = [s for s in sentences if s][-MAX_EXISTING_SENTENCES:]
+    if not sentences:
+        return prompt
+    listed = "\n".join(f"- {s}" for s in sentences)
+    # {word} first, so braces inside a stored sentence are left alone
+    return prompt + VARIETY_NOTE.replace("{word}", word).replace("{sentences}", listed)

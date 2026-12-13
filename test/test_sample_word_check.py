@@ -2,6 +2,7 @@
 import pytest
 
 import app as module
+from utils.sample_prompts import build_sample_prompt
 from utils.word_match import sentence_uses_word
 
 MISSING = 'The politician won the election by making big promises to ordinary workers.'
@@ -75,7 +76,7 @@ def generate(monkeypatch):
     """POST /api/generate-sample with Gemini answering the given replies in turn."""
     prompts = []
 
-    def run(*replies):
+    def run(*replies, **extra):
         queue = list(replies)
 
         def fake_completion(client, model, prompt, trace_name):
@@ -89,7 +90,7 @@ def generate(monkeypatch):
         client = module.app.test_client()
         with client.session_transaction() as sess:
             sess['logged_in'] = True
-        return client.post('/api/generate-sample', json={'word': 'populist'})
+        return client.post('/api/generate-sample', json={'word': 'populist', **extra})
 
     run.prompts = prompts
     return run
@@ -122,3 +123,28 @@ def test_empty_replies_are_retried_then_reported(generate):
     response = generate('', '', '')
     assert response.status_code == 502
     assert response.get_json()['error'] == 'Gemini returned empty response'
+
+
+def test_existing_sentences_are_shown_so_the_next_one_differs(generate):
+    generate(MISSING, GOOD, existing=['Populists blame the elite.'])
+    first, retry = generate.prompts
+    assert '- Populists blame the elite.' in first
+    assert 'clearly different' in first
+    # The retry keeps them as well
+    assert '- Populists blame the elite.' in retry
+
+
+@pytest.mark.parametrize('existing', [None, [], ['', '  '], [1, None], 'not a list', {'a': 'b'}])
+def test_without_usable_sentences_the_prompt_is_unchanged(existing):
+    for model in ('gemini-3.5-flash-lite', 'gemini-4-hydrogen'):
+        assert build_sample_prompt(model, 'populist', existing) == build_sample_prompt(model, 'populist')
+
+
+def test_existing_sentences_are_limited_and_kept_to_one_line_each():
+    existing = [f'Sentence {n}.' for n in range(20)] + ['Two\nlines {word}', 'x' * 1000]
+    prompt = build_sample_prompt('gemini-3.5-flash-lite', 'populist', existing)
+    assert 'Sentence 13.' not in prompt
+    assert '- Sentence 14.' in prompt
+    assert '- Two lines {word}' in prompt
+    assert 'x' * 300 in prompt
+    assert 'x' * 301 not in prompt
