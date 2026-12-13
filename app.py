@@ -40,6 +40,7 @@ from utils.sample_prompts import build_sample_prompt, build_retry_prompt
 from utils.quiz_options import EXTRA_OPTIONS, build_options_prompt, parse_options_reply
 from utils.word_match import sentence_uses_word
 from utils.word_types import parse_word_types
+from utils.ipa import build_ipa_prompt, extract_ipa
 from utils.monitoring import (
     init_sentry,
     get_openai_class,
@@ -3076,6 +3077,65 @@ def generate_sample_sentence():
             else "Gemini returned empty response"
         )
         return jsonify({"success": False, "error": error}), 502
+
+    except Exception as e:
+        report_api_error(e)
+        return jsonify({"success": False, "error": str(e)}), 500
+    finally:
+        flush_langfuse()
+
+
+@app.route("/api/generate-ipa", methods=["POST"])
+def generate_ipa():
+    """
+    The American IPA of an English word or phrase, written by Gemini. Nothing is
+    saved here: the page stores the result with PUT /api/words/<id>.
+
+    Request Body (JSON):
+        {
+            "word": "schedule"
+        }
+
+    Returns:
+        JSON response with the transcription in the 'ipa' field, or a 502 error
+        when Gemini's reply holds none.
+    """
+    try:
+        data = request.get_json()
+        word = ((data or {}).get("word") or "").strip()
+
+        if not word:
+            return jsonify({"success": False, "error": "Word is required"}), 400
+        if not re.search(r"[A-Za-z]", word):
+            return jsonify(
+                {"success": False, "error": "IPA is only generated for English words"}
+            ), 400
+
+        if not app.config["GEMINI_API_KEY"]:
+            return jsonify(
+                {
+                    "success": False,
+                    "error": "Gemini API Key not configured. Please set GOOGLE_API_KEY in .env file.",
+                }
+            ), 500
+
+        response = create_gemini_completion(
+            gemini_client(),
+            app.config["GEMINI_MODEL"],
+            build_ipa_prompt(word),
+            "generate-ipa",
+        )
+        content = response.choices[0].message.content if response.choices else None
+        ipa = extract_ipa(clean_gemini_response((content or "").strip()))
+
+        if not ipa:
+            return jsonify(
+                {
+                    "success": False,
+                    "error": "Gemini did not return IPA. Please click the IPA button again.",
+                }
+            ), 502
+        return jsonify({"success": True, "ipa": ipa})
 
     except Exception as e:
         report_api_error(e)
