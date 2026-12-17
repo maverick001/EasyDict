@@ -3,6 +3,13 @@
 
 ## [Unreleased]
 ### Changed
+- **Rose Pink Search Box On Phones**: on screens 768px wide or less the search field is now soft rose pink (`#FF9EBB`) with dark rose text instead of green, in every GUI theme and in dark mode. Desktop widths are unchanged.
+- **Plain Image Button Labels**: in the Add New Word popup, the Attach Image and Generate Image buttons no longer have an icon in front of the text. The ✅ still appears once an image is attached.
+
+
+## [5.3] - 2026-12-13
+*One-click IPA, generated word images and more varied sample sentences*
+### Changed
 - **One-Click IPA**: on the vocab page, clicking the grey IPA button now generates the word's American IPA with Gemini-3.5-Flash-Lite, saves it, shows it beside the word and turns the button green. Clicking a green button opens the box to edit it (press Enter to save), and never regenerates it; clear the box and press Enter to remove the IPA and generate again. A word with no IPA can no longer be typed in by hand until one has been generated.
 - **More Varied Sample Sentences**: Generate now shows Gemini the sample sentences a word already has and asks for a different situation and sentence structure, so clicking it again no longer gives near-copies. The first sentence for a word works as before.
 ### Added
