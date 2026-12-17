@@ -3262,17 +3262,17 @@ body.dark-mode .notice-popup-ok {
         justify-content: center;
     }
 
-    /* Green search box on phones, in every GUI theme and in dark mode. The
+    /* Rose pink search box on phones, in every GUI theme and in dark mode. The
        themes style .search-input with more specific selectors, hence
        !important. Dark text keeps it readable in dark mode, where the theme
        text colour is light. */
     .vocab-page .search-input {
-        background: #27f568 !important;
-        color: #1f3a24 !important;
+        background: #ff9ebb !important;
+        color: #4a1226 !important;
     }
 
     .vocab-page .search-input::placeholder {
-        color: #2d6a3e !important;
+        color: #7d1a3f !important;
     }
 
     /* Move / Add to Category / Delete box */

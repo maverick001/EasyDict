@@ -1189,7 +1189,7 @@ const NEW_WORD_IMAGE_TYPES = [
 ];
 
 // The attach button carries its own state in its label.
-const ATTACH_LABEL_IDLE = '📷 Attach Image';
+const ATTACH_LABEL_IDLE = 'Attach Image';
 const ATTACH_LABEL_ATTACHED = '✅ Image Attached';
 
 // Image pending for the Add New Word modal, uploaded once the word exists.
