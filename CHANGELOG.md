@@ -5,6 +5,8 @@
 ### Changed
 - **Rose Pink Search Box On Phones**: on screens 768px wide or less the search field is now soft rose pink (`#FF9EBB`) with dark rose text instead of green, in every GUI theme and in dark mode. Desktop widths are unchanged.
 - **Plain Image Button Labels**: in the Add New Word popup, the Attach Image and Generate Image buttons no longer have an icon in front of the text. The ✅ still appears once an image is attached.
+### Fixed
+- **Readable Search Text In Dark Mode**: on desktop, text typed in the vocab page's search box is now light on a dark field in dark mode, like the other text fields. In the Duolingo theme the typed text used to be black on a dark green field, and in the Default theme the box stayed white. The other themes look the same.
 
 
 ## [5.3] - 2026-12-13

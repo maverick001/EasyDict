@@ -118,7 +118,8 @@ body.dark-mode .model-select,
 body.dark-mode .form-input,
 body.dark-mode .form-textarea,
 body.dark-mode .content-textarea,
-body.dark-mode .word-input {
+body.dark-mode .word-input,
+body.dark-mode .search-input {
     background: var(--bg-main);
     color: var(--text-primary);
     border-color: var(--border-color);
