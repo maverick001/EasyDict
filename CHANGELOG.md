@@ -7,6 +7,7 @@
 - **Plain Image Button Labels**: in the Add New Word popup, the Attach Image and Generate Image buttons no longer have an icon in front of the text. The ✅ still appears once an image is attached.
 ### Fixed
 - **Readable Search Text In Dark Mode**: on desktop, text typed in the vocab page's search box is now light on a dark field in dark mode, like the other text fields. In the Duolingo theme the typed text used to be black on a dark green field, and in the Default theme the box stayed white. The other themes look the same.
+- **Save IPA From The Phone Keyboard**: when you edit a word's IPA on a phone, the key at the bottom right of the keyboard now saves the change, whether it shows as Go or Next. Next used to leave the box without saving. Tapping outside the box still discards the edit.
 
 
 ## [5.3] - 2026-12-13

@@ -537,6 +537,7 @@ function setupEventListeners() {
     Elements.ipaInput.addEventListener('keypress', (e) => {
         if (e.key === 'Enter') saveIpa();
     });
+    setupIpaNextKey();
     // Close dropdown when clicking outside
     document.addEventListener('click', (e) => {
         if (Elements.ipaEditDropdown && Elements.ipaEditDropdown.style.display === 'block' &&
@@ -2161,6 +2162,32 @@ async function generateIpa() {
         AppState.ipaPending.delete(id);
         renderIpaButton();
     }
+}
+
+/**
+ * Save the IPA when a phone keyboard shows "Next" instead of "Go". Next sends no
+ * Enter, it only moves the focus to another field, so on touch screens leaving
+ * the box without a tap counts as Enter. A tap outside still discards the edit.
+ */
+function setupIpaNextKey() {
+    let tappedOutside = false;
+    document.addEventListener('pointerdown', (e) => {
+        tappedOutside = !Elements.ipaEditDropdown.contains(e.target);
+    }, true);
+    // A scroll starts like a tap but never moves the focus
+    document.addEventListener('pointercancel', () => { tappedOutside = false; }, true);
+    Elements.ipaInput.addEventListener('focus', () => { tappedOutside = false; });
+
+    Elements.ipaInput.addEventListener('blur', (e) => {
+        const nextField = e.relatedTarget; // null when the app or tab is left
+        if (!nextField || tappedOutside) return;
+        if (!window.matchMedia('(pointer: coarse)').matches) return;
+        if (Elements.ipaEditDropdown.style.display !== 'block') return;
+
+        saveIpa();
+        // Don't leave the keyboard open on the field it jumped to
+        setTimeout(() => nextField.blur(), 0);
+    });
 }
 
 /**
