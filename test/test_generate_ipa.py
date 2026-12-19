@@ -265,3 +265,60 @@ def test_the_button_is_wired_up():
     assert "Elements.ipaWordBtn.addEventListener('click', handleIpaButtonClick);" in source
     assert 'renderIpaButton();' in js_function(source, 'displayWord')
     assert 'renderIpaButton();' in js_function(source, 'saveIpa')
+
+
+# ---- Saving an edit from a phone keyboard ----
+
+def leave_the_ipa_box(scenario, touch='true'):
+    """How many times the IPA was saved after `scenario` moved the focus away."""
+    node = shutil.which('node')
+    if not node:
+        pytest.skip('node not installed')
+    script = """
+    const on = (into) => ({ addEventListener(type, fn) { into[type] = fn; } });
+    const page = {}, box = {};
+    let saves = 0;
+    const inside = {}, outside = {}, nextField = { blur() {} };
+    const document = on(page);
+    const window = { matchMedia: () => ({ matches: TOUCH }) };
+    const Elements = {
+        ipaInput: on(box),
+        ipaEditDropdown: { style: { display: 'block' }, contains: (el) => el === inside },
+    };
+    function saveIpa() { saves += 1; }
+    """.replace('TOUCH', touch)
+    script += js_function(read('static', 'js', 'app.js'), 'setupIpaNextKey')
+    script += f'setupIpaNextKey(); box.focus(); {scenario}; console.log(saves);'
+    result = subprocess.run([node, '-e', script], capture_output=True, text=True,
+                            encoding='utf-8', timeout=30)
+    assert result.returncode == 0, result.stderr
+    return int(result.stdout)
+
+
+NEXT_KEY = 'box.blur({ relatedTarget: nextField })'
+
+
+@pytest.mark.parametrize('before', [
+    '',
+    'page.pointerdown({ target: inside })',  # placing the cursor
+    'page.pointerdown({ target: outside }); page.pointercancel({})',  # scrolling
+])
+def test_the_next_key_saves_the_ipa(before):
+    assert leave_the_ipa_box(f'{before}; {NEXT_KEY}') == 1
+
+
+def test_a_tap_outside_still_discards_the_ipa():
+    assert leave_the_ipa_box(f'page.pointerdown({{ target: outside }}); {NEXT_KEY}') == 0
+
+
+def test_leaving_the_app_does_not_save_the_ipa():
+    assert leave_the_ipa_box('box.blur({ relatedTarget: null })') == 0
+
+
+def test_tab_on_a_computer_does_not_save_the_ipa():
+    assert leave_the_ipa_box(NEXT_KEY, touch='false') == 0
+
+
+def test_the_ipa_box_asks_the_phone_for_a_go_key():
+    box = re.search(r'<input[^>]*id="ipaInput"[^>]*>', read('templates', 'index.html')).group(0)
+    assert 'enterkeyhint="go"' in box
