@@ -3336,6 +3336,33 @@ body.dark-mode .notice-popup-ok {
         padding-right: var(--spacing-xs);
         white-space: nowrap;
     }
+
+    /* Add Image popup: app.js opens it as display: block, so the box needs
+       auto margins to sit in the middle of the screen. Full width leaves room
+       for the buttons on the narrowest phones. */
+    .vocab-page #pasteImageModal .modal-content {
+        width: 100%;
+        margin-left: auto;
+        margin-right: auto;
+    }
+
+    /* Its three buttons share one row: smaller text and side padding, each
+       starting at its text width and splitting what is left. The longest set
+       is Regenerate / Attach Image / Cancel. */
+    .vocab-page #pasteImageModal .modal-footer {
+        gap: 8px;
+        padding: 12px;
+    }
+
+    .vocab-page #pasteImageModal .modal-footer .btn {
+        flex: 1 1 auto;
+        min-width: 0;
+        justify-content: center;
+        padding: 0.6rem 0.3rem;
+        font-size: 0.85rem;
+        letter-spacing: normal;
+        white-space: nowrap;
+    }
 }
 
 /* ============================================
