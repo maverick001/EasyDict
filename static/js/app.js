@@ -817,7 +817,7 @@ function togglePasteModal(show) {
     imageGenerationRun += 1;
     if (show) {
         Elements.generateImageBtn.disabled = false;
-        Elements.generateImageBtn.textContent = GENERATE_IMAGE_LABEL;
+        Elements.generateImageBtn.textContent = imageButtonLabel(GENERATE_IMAGE_LABEL);
         // Reset state
         currentPastedFile = null;
         Elements.pastePreview.src = '';
@@ -911,6 +911,15 @@ function showPasteError(message) {
 const GENERATE_IMAGE_LABEL = '✨ Generate';
 const REGENERATE_IMAGE_LABEL = '🔄 Regenerate';
 
+/**
+ * A Generate / Regenerate label as the paste modal shows it. Phones drop the
+ * leading icon, so the modal's three buttons fit one row.
+ */
+function imageButtonLabel(label) {
+    const isPhone = window.matchMedia('(max-width: 768px)').matches;
+    return isPhone ? label.replace(/^\S+ /, '') : label;
+}
+
 // Bumped each time the paste modal opens or closes. A picture that arrives
 // for an older run is dropped, so it never lands in a later modal.
 let imageGenerationRun = 0;
@@ -986,7 +995,8 @@ async function generateImage() {
     }
 
     Elements.generateImageBtn.disabled = false;
-    Elements.generateImageBtn.textContent = currentPastedFile ? REGENERATE_IMAGE_LABEL : GENERATE_IMAGE_LABEL;
+    Elements.generateImageBtn.textContent = imageButtonLabel(
+        currentPastedFile ? REGENERATE_IMAGE_LABEL : GENERATE_IMAGE_LABEL);
     Elements.uploadImageBtn.disabled = !currentPastedFile;
     if (error) showPasteError(`❌ ${error}`);
 }

@@ -8,6 +8,7 @@
 ### Fixed
 - **Readable Search Text In Dark Mode**: on desktop, text typed in the vocab page's search box is now light on a dark field in dark mode, like the other text fields. In the Duolingo theme the typed text used to be black on a dark green field, and in the Default theme the box stayed white. The other themes look the same.
 - **Save IPA From The Phone Keyboard**: when you edit a word's IPA on a phone, the key at the bottom right of the keyboard now saves the change, whether it shows as Go or Next. Next used to leave the box without saving. Tapping outside the box still discards the edit.
+- **Add Image Buttons On Phones**: in the Add Image popup, Generate, Save Image and Cancel now fit on one row with their full text showing; before, Save Image and Cancel were cut off. On phones the buttons are a little smaller and Generate / Regenerate have no icon, and the popup now sits in the middle of the screen. Desktop is unchanged.
 
 
 ## [5.3] - 2026-12-13

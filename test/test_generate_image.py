@@ -198,6 +198,8 @@ def button(text='', disabled=False):
 # Stand-ins for the page. `scenario` then drives the real functions from app.js.
 HARNESS = f"""
 const log = {{ requests: [], errors: [], shown: [], modalOpens: 0 }};
+let isPhone = false;
+const window = {{ matchMedia: () => ({{ matches: isPhone }}) }};
 const Elements = {{
     generateImageBtn: {button('✨ Generate')},
     uploadImageBtn: {button('Save Image', True)},
@@ -260,7 +262,7 @@ def run_js(scenario):
     code = ''.join(js_declaration(source, name) for name in (
         'GENERATE_IMAGE_LABEL', 'REGENERATE_IMAGE_LABEL', 'imageGenerationRun'))
     code += ''.join(js_function(source, name) for name in (
-        'imageSubject', 'dataUrlToFile', 'generateImage', 'generateNewWordImage'))
+        'imageButtonLabel', 'imageSubject', 'dataUrlToFile', 'generateImage', 'generateNewWordImage'))
     script = f'{HARNESS}\n{code}\n(async () => {{ {scenario}\nconsole.log(JSON.stringify(snapshot())); }})();'
     result = subprocess.run([node, '-e', script], capture_output=True, text=True,
                             encoding='utf-8', timeout=30)
@@ -277,6 +279,16 @@ def test_generate_previews_the_picture_and_offers_regenerate():
     assert state['generate'] == ['🔄 Regenerate', False]
     assert state['upload'] is False  # Save is now offered
     assert state['errors'] == []
+
+
+@pytest.mark.parametrize('reply, label', [
+    (OK_IMAGE, 'Regenerate'),
+    ("{ success: false, error: 'no luck' }", 'Generate'),
+])
+def test_phone_labels_have_no_icon(reply, label):
+    """Three buttons share one row of the popup on a phone: no room for icons"""
+    state = run_js(f"isPhone = true; replies.push({reply}); await generateImage();")
+    assert state['generate'] == [label, False]
 
 
 def test_the_buttons_are_busy_while_drawing():
