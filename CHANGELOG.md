@@ -10,6 +10,8 @@
 ### Fixed
 - **Readable Search Text In Dark Mode**: on desktop, text typed in the vocab page's search box is now light on a dark field in dark mode, like the other text fields. In the Duolingo theme the typed text used to be black on a dark green field, and in the Default theme the box stayed white. The other themes look the same.
 - **Save IPA From The Phone Keyboard**: when you edit a word's IPA on a phone, the key at the bottom right of the keyboard now saves the change, whether it shows as Go or Next. Next used to leave the box without saving. Tapping outside the box still discards the edit.
+- **Missed Quiz Words Come Back First**: in AI_CS, words you missed last time are now asked before the other due words, so the limit of 25 a day can't push them to a later day.
+- **Quiz Mode No Longer Gets Stuck**: in AI_CS, when Gemini can't write answer options for a word, Retry now moves on to the next word and tries that one again at the end. Before, it kept asking for the same word.
 - **Add Image Buttons On Phones**: in the Add Image popup, Generate, Save Image and Cancel now fit on one row with their full text showing; before, Save Image and Cancel were cut off. On phones the buttons are a little smaller and Generate / Regenerate have no icon, and the popup now sits in the middle of the screen. Desktop is unchanged.
 ### Added
 - **"I Was Wrong" On Flashcards**: after you click Remember and see the meaning, an I was wrong button lets you change the answer to Not Remember, in every category.

@@ -101,6 +101,29 @@ class TestNextWord:
         assert response.status_code == 404
         assert 'fourth' in cursor.params_of(DUE)
 
+    def test_missed_words_are_ranked_first(self, run_route):
+        _, cursor = self.ask(run_route, {DUE: [WORD]})
+        order = cursor.statements[cursor.index_of(DUE)][0].split('ORDER BY')[1]
+        assert order.index('<= 1 DESC') < order.index('GREATEST')
+
+    def test_word_without_options_is_named_and_can_be_skipped(self, run_route, monkeypatch):
+        import app as app_module
+
+        def no_options(word, wrong_count):
+            raise app_module.QuizOptionsError('no options')
+
+        monkeypatch.setattr(app_module, 'generate_quiz_distractors', no_options)
+        response, cursor, _ = run_route(
+            'get', '/api/quiz/next-word?category=AI_CS&mode=quiz&skip=7', ScriptedCursor({DUE: [WORD]}))
+        assert response.status_code == 503
+        assert response.get_json()['word_id'] == 1
+        assert 'id NOT IN' in cursor.statements[cursor.index_of(DUE)][0]
+        assert 7 in cursor.params_of(DUE)
+
+    def test_flashcards_ignore_skipped_words(self, run_route):
+        _, cursor = self.ask(run_route, {DUE: [WORD]}, '&skip=7')
+        assert 7 not in cursor.params_of(DUE)
+
     def test_other_categories_keep_the_old_selection(self, run_route):
         cursor = ScriptedCursor({'FROM words': [WORD]})
         run_route('get', '/api/quiz/next-word?category=Law&mode=flashcard', cursor)
