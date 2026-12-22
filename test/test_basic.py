@@ -519,8 +519,8 @@ class TestSharedWriteScope:
 
     def test_flashcard_srs_writes_every_row_sharing_the_word(self):
         """Answering a flashcard reschedules every copy of the word"""
-        body = self._function_body('submit_quiz_result')
-        assert 'SET next_review_date = %s, srs_interval = %s, updated_at = NOW()' in body
+        assert 'save_word_schedule(' in self._function_body('submit_quiz_result')
+        body = self._function_body('save_word_schedule')
         update = body[body.index('SET next_review_date'):]
         assert 'WHERE word = %s' in update[:update.index('"""')]
 

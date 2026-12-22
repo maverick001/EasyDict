@@ -39,6 +39,7 @@ ROW_TABLES = (
     "categories",
     "daily_study_log",
     "daily_word_reviews",
+    "quiz_answers",
     "category_stats",
 )
 
