@@ -176,5 +176,6 @@ def test_quiz_page_knows_the_scheduled_categories(monkeypatch):
 def test_sentences_are_hidden_until_answered():
     source = read_source('static', 'js', 'quiz.js')
     assert "sentencesDisplay.style.display = 'none'" in js_function_body(source, 'displayWord')
-    for answer in ('handleResult', 'handleChoiceSelection'):
-        assert "sentencesDisplay.style.display = ''" in js_function_body(source, answer)
+    for answer, reveal in (('handleResult', 'showFlashcardAnswer'), ('handleChoiceSelection', 'showChoiceResult')):
+        assert f'{reveal}()' in js_function_body(source, answer)
+        assert "sentencesDisplay.style.display = ''" in js_function_body(source, reveal)

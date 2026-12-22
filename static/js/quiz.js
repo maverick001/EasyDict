@@ -29,6 +29,15 @@ let answeredIds = new Set();
 let answeredDay = '';
 // The last answer being saved: a promise of the server's reply, or of null
 let lastSubmission = Promise.resolve(null);
+// How the word on screen was answered, or null while it is not. {result}, plus
+// choice (the option picked), answerId (once saved) and changed (after "I was wrong")
+let currentAnswer = null;
+
+// The unfinished session, so leaving the page (Edit in Vocabulary, Exit Quiz,
+// Settings, refresh) does not lose it. sessionStorage: for this tab only
+const SESSION_KEY = 'bkdict-quiz-session';
+// The category, mode and filter last chosen on this device
+const PREFERENCES_KEY = 'bkdict-quiz-preferences';
 
 // DOM Elements
 const quizLoading = document.getElementById('quizLoading');
@@ -93,29 +102,34 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
     }
 
-    // Mode Toggle
-    modeToggle.addEventListener('change', (e) => {
-        currentMode = e.target.checked ? 'quiz' : 'flashcard';
-        
-        // Setup UI for mode
-        if (currentMode === 'quiz') {
-            flashcardArea.style.display = 'none';
-            quizArea.style.display = 'block';
-            chartContainer.style.display = 'block';
-            loadQuizStats();
-        } else {
-            flashcardArea.style.display = 'block';
-            quizArea.style.display = 'none';
-            chartContainer.style.display = 'none';
-        }
+    // A session's own choices come first: another tab may have changed the saved ones
+    const session = readSavedSession();
+    const choices = session || readStored(localStorage, PREFERENCES_KEY) || {};
+    modeToggle.checked = choices.mode === 'quiz';
+    applyMode();
+    if (quizFilterSelect && choices.filter) {
+        selectIfListed(quizFilterSelect, choices.filter);
+    }
 
+    // Mode Toggle
+    modeToggle.addEventListener('change', () => {
+        applyMode();
+        saveChoices();
         // Reload word for new mode
         loadNextWord();
     });
 
-    await loadCategories();
+    const categoriesLoaded = await loadCategories();
+    if (choices.category) {
+        // The list failed to load: keep the category rather than fall back to All
+        if (!categoriesLoaded && choices.category !== 'All') {
+            categorySelect.add(new Option(choices.category, choices.category));
+        }
+        selectIfListed(categorySelect, choices.category);
+    }
     await loadQuizPreferences();
-    loadNextWord();
+    if (!(session && await resumeSession(session))) loadNextWord();
+    keepSessionOnLeave();
 
     // Event listeners
     rememberBtn.addEventListener('click', () => handleResult('remember'));
@@ -130,9 +144,13 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
     }
     if (editWordBtn) {
-        editWordBtn.addEventListener('click', () => {
+        // Same tab, so Quiz Me there comes back to this session
+        editWordBtn.addEventListener('click', async () => {
             if (!currentWord) return;
-            window.open(`/?word_id=${encodeURIComponent(currentWord.id)}`, '_blank', 'noopener');
+            const wordId = currentWord.id;
+            editWordBtn.disabled = true;
+            await lastSubmission; // its answer id is needed for "I was wrong" on return
+            window.location.href = `/?word_id=${encodeURIComponent(wordId)}`;
         });
     }
 
@@ -150,19 +168,150 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     // Category change listener
     categorySelect.addEventListener('change', () => {
+        saveChoices();
         loadNextWord();
     });
 
     // Quiz Filter Dropdown
     if (quizFilterSelect) {
         quizFilterSelect.addEventListener('change', () => {
+            saveChoices();
             loadNextWord();
         });
     }
 });
 
+/** Show the flashcard or multiple-choice layout, as the toggle is set */
+function applyMode() {
+    currentMode = modeToggle.checked ? 'quiz' : 'flashcard';
+    if (currentMode === 'quiz') {
+        flashcardArea.style.display = 'none';
+        quizArea.style.display = 'block';
+        chartContainer.style.display = 'block';
+        loadQuizStats();
+    } else {
+        flashcardArea.style.display = 'block';
+        quizArea.style.display = 'none';
+        chartContainer.style.display = 'none';
+    }
+}
+
+/** Select a value, unless it is no longer in the list (e.g. a renamed category) */
+function selectIfListed(select, value) {
+    if ([...select.options].some(option => option.value === value)) select.value = value;
+}
+
+/** Parsed JSON from localStorage or sessionStorage, or null */
+function readStored(storage, key) {
+    try {
+        return JSON.parse(storage.getItem(key));
+    } catch (error) {
+        console.error('Could not read the saved quiz state:', error);
+        return null;
+    }
+}
+
+function store(storage, key, value) {
+    try {
+        storage.setItem(key, JSON.stringify(value));
+    } catch (error) {
+        console.error('Could not save the quiz state:', error);
+    }
+}
+
+function currentChoices() {
+    return {
+        category: categorySelect.value,
+        mode: currentMode,
+        filter: quizFilterSelect ? quizFilterSelect.value : 'none'
+    };
+}
+
+function saveChoices() {
+    store(localStorage, PREFERENCES_KEY, currentChoices());
+}
+
+/** The session left earlier today in this tab, or null; a new day starts afresh */
+function readSavedSession() {
+    const session = readStored(sessionStorage, SESSION_KEY);
+    return session && session.day === new Date().toDateString() ? session : null;
+}
+
+function saveSession() {
+    // Coming back after "Session complete" starts another one
+    const finished = quizSessionDone.style.display === 'block';
+    store(sessionStorage, SESSION_KEY, {
+        ...currentChoices(),
+        answeredIds: [...idsAnsweredToday()],
+        day: answeredDay,
+        word: currentWord,
+        answer: currentAnswer,
+        isRetry,
+        retryQueue,
+        sessionAnswered: finished ? 0 : sessionAnswered
+    });
+}
+
+/** Save the session whenever the page is left or hidden (phones may close a hidden tab) */
+function keepSessionOnLeave() {
+    let outdated = false;
+    const save = () => {
+        if (!outdated) saveSession();
+    };
+    window.addEventListener('pagehide', save);
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') save();
+    });
+    // The browser's Back button can show this page as it was when left, missing
+    // later answers and edits. Reload it from the saved session instead.
+    window.addEventListener('pageshow', (e) => {
+        if (!e.persisted) return;
+        outdated = true;
+        window.location.reload();
+    });
+}
+
+/**
+ * Continue a saved session, showing its word as it was left with any edits
+ * made since.
+ *
+ * @returns {Promise<boolean>} false if there is no word to show again
+ */
+async function resumeSession(session) {
+    answeredDay = session.day;
+    answeredIds = new Set(session.answeredIds);
+    retryQueue = session.retryQueue;
+    sessionAnswered = session.sessionAnswered;
+
+    const { word, answer } = session;
+    // The category may have been renamed or emptied meanwhile
+    if (!word || categorySelect.value !== session.category) return false;
+    if (!await refreshWord(word)) return false;
+
+    currentWord = word;
+    isRetry = session.isRetry;
+    resetCard();
+    displayWord(word);
+    if (answer) {
+        currentAnswer = answer;
+        lastSubmission = Promise.resolve({ answer_id: answer.answerId });
+        if (currentMode === 'quiz') {
+            showChoiceResult();
+        } else {
+            showFlashcardAnswer();
+            // Without its id the answer can't be changed
+            if (!answer.answerId) undoBtn.style.display = 'none';
+        }
+    }
+    prefetchToggleQuestion();
+    prefetchNextQuestion(nextWordUrl());
+    return true;
+}
+
 /**
  * Load categories for dropdown
+ *
+ * @returns {Promise<boolean>} whether the list was loaded
  */
 async function loadCategories() {
     try {
@@ -182,10 +331,12 @@ async function loadCategories() {
                 option.textContent = `${cat.name} (${cat.word_count})`;
                 categorySelect.appendChild(option);
             });
+            return true;
         }
     } catch (error) {
         console.error('Error loading categories:', error);
     }
+    return false;
 }
 
 /**
@@ -208,6 +359,7 @@ async function loadQuizPreferences() {
  * Show the end-of-session card
  */
 function showSessionDone() {
+    currentWord = null;
     quizLoading.style.display = 'none';
     quizError.style.display = 'none';
     quizEmpty.style.display = 'none';
@@ -289,7 +441,7 @@ function prefetchToggleQuestion() {
 }
 
 /**
- * Coming back to this tab (for example after Edit Word): a question fetched
+ * Coming back to this tab (for example after an edit in another one): a question fetched
  * ahead may show a meaning changed meanwhile, so it is dropped. In flashcard
  * mode a fresh one is fetched for the toggle; in multiple-choice mode the
  * next question is fetched again when Next is clicked.
@@ -317,25 +469,34 @@ async function showMissedWord(url, nothingElse) {
     const index = retryQueue.findIndex(item =>
         item.url === url && (nothingElse || idsAnsweredToday().size >= item.readyAt));
     if (index === -1) return false;
-    const [{ word }] = retryQueue.splice(index, 1);
+    const missed = retryQueue[index];
+    const { word } = missed;
     showLoading();
     resetCard();
     // The first answer must be saved before this one, or this one would count
     await lastSubmission;
     await refreshWord(word);
     if (word.options) shuffle(word.options);
+    // Only now, so leaving the page while it loads does not lose the word
+    retryQueue = retryQueue.filter(item => item !== missed);
     currentWord = word;
+    currentAnswer = null;
     isRetry = true;
     displayWord(word);
     return true;
 }
 
-/** Pick up edits made since the word was fetched; on failure it stays as it was */
+/**
+ * Pick up edits made since the word was fetched; on failure it stays as it was
+ *
+ * @returns {Promise<boolean>} false if the word has been deleted
+ */
 async function refreshWord(word) {
     try {
         const response = await fetch(`/api/words/${word.id}`);
+        if (response.status === 404) return false;
         const data = await response.json();
-        if (!data.success) return;
+        if (!data.success) return true;
         if (word.options) {
             word.options = word.options.map(option =>
                 option === word.translation ? data.word.translation : option);
@@ -344,6 +505,7 @@ async function refreshWord(word) {
     } catch (error) {
         console.error('Could not refresh the word:', error);
     }
+    return true;
 }
 
 function shuffle(items) {
@@ -395,6 +557,7 @@ async function loadNextWord() {
         }
 
         currentWord = data.word;
+        currentAnswer = null;
         isRetry = false;
         displayWord(currentWord);
         prefetchNextQuestion(url);
@@ -456,7 +619,7 @@ function renderChoices(options) {
         const btn = document.createElement('button');
         btn.className = 'quiz-choice-btn';
         btn.textContent = optionText;
-        btn.onclick = () => handleChoiceSelection(btn, optionText);
+        btn.onclick = () => handleChoiceSelection(optionText);
         choicesContainer.appendChild(btn);
     });
 }
@@ -464,33 +627,35 @@ function renderChoices(options) {
 /**
  * Handle Choice Selection (Quiz Mode)
  */
-function handleChoiceSelection(btn, selectedText) {
-    // Disable all buttons
-    const allBtns = choicesContainer.querySelectorAll('button');
-    allBtns.forEach(b => b.disabled = true);
+function handleChoiceSelection(selectedText) {
+    const result = selectedText === currentWord.translation ? 'correct' : 'incorrect';
+    currentAnswer = { result, choice: selectedText };
+    showChoiceResult();
+    // Only 'correct' scores
+    submitResult(result);
+}
 
-    const isCorrect = selectedText === currentWord.translation;
+/**
+ * Mark the picked option and the correct one, and reveal the rest of the card
+ */
+function showChoiceResult() {
+    const isCorrect = currentAnswer.result === 'correct';
+
+    choicesContainer.querySelectorAll('button').forEach(b => {
+        b.disabled = true;
+        if (b.textContent === currentWord.translation) {
+            b.classList.add('correct');
+        } else if (b.textContent === currentAnswer.choice) {
+            b.classList.add('incorrect');
+        }
+    });
 
     if (isCorrect) {
-        btn.classList.add('correct');
         feedbackArea.textContent = isRetry ? "Correct!" : "Correct! +1 Mark";
         feedbackArea.style.color = "#10b981";
-        // Submit 'correct' result
-        submitResult('correct');
     } else {
-        btn.classList.add('incorrect');
         feedbackArea.textContent = `Incorrect. The correct answer is: ${currentWord.translation}`;
         feedbackArea.style.color = "#ef4444";
-        
-        // Highlight correct one
-        allBtns.forEach(b => {
-             if (b.textContent === currentWord.translation) {
-                 b.classList.add('correct');
-             }
-        });
-        
-        // Submit 'incorrect' result (no score)
-        submitResult('incorrect');
     }
 
     sentencesDisplay.style.display = '';
@@ -507,24 +672,39 @@ function handleChoiceSelection(btn, selectedText) {
 async function handleResult(result) {
     if (!currentWord) return;
     try {
-        // Optimistic UI update: Show example sentences and translation
-        sentencesDisplay.style.display = '';
-        translationDisplay.style.display = 'block';
-        actionButtons.style.display = 'none';
-        nextBtn.style.display = 'block';
-        nextBtn.focus();
-        showWordImage();
-        showIpa();
-        if (result === 'remember' && !isRetry) {
-            undoBtn.disabled = false;
-            undoBtn.style.display = 'block';
-        }
+        // Optimistic UI update: shown before the answer is saved
+        currentAnswer = { result };
+        showFlashcardAnswer();
 
         await submitResult(result);
 
     } catch (error) {
         console.error('Error saving result:', error);
     }
+}
+
+/**
+ * Show example sentences and translation, and "I was wrong" after Remember
+ */
+function showFlashcardAnswer() {
+    sentencesDisplay.style.display = '';
+    translationDisplay.style.display = 'block';
+    actionButtons.style.display = 'none';
+    nextBtn.style.display = 'block';
+    nextBtn.focus();
+    showWordImage();
+    showIpa();
+    if (currentAnswer.result === 'remember' && !isRetry) {
+        undoBtn.disabled = false;
+        undoBtn.style.display = 'block';
+    }
+    if (currentAnswer.changed) showAnswerChanged();
+}
+
+function showAnswerChanged() {
+    feedbackArea.textContent = 'Changed to Not Remember.';
+    feedbackArea.style.color = '';
+    feedbackArea.style.display = 'block';
 }
 
 /**
@@ -536,6 +716,7 @@ async function undoRemember() {
     const scheduled = isScheduledCategory();
     undoBtn.disabled = true;
     nextBtn.disabled = true; // the change decides whether the word comes back
+    editWordBtn.disabled = true; // leaving now could lose the change
     let changed = false;
     try {
         const saved = await lastSubmission;
@@ -551,14 +732,20 @@ async function undoRemember() {
         console.error('Error changing the answer:', error);
     }
     nextBtn.disabled = false;
+    editWordBtn.disabled = false;
     if (changed && scheduled) queueRetry(word, url);
     if (currentWord !== word) return;
 
-    feedbackArea.textContent = changed ? 'Changed to Not Remember.' : "Couldn't change the answer. Please try again.";
-    feedbackArea.style.color = changed ? '' : '#ef4444';
-    feedbackArea.style.display = 'block';
     undoBtn.disabled = false;
-    if (changed) undoBtn.style.display = 'none';
+    if (changed) {
+        currentAnswer = { result: 'not_remember', changed: true };
+        showAnswerChanged();
+        undoBtn.style.display = 'none';
+    } else {
+        feedbackArea.textContent = "Couldn't change the answer. Please try again.";
+        feedbackArea.style.color = '#ef4444';
+        feedbackArea.style.display = 'block';
+    }
     nextBtn.focus();
 }
 
@@ -577,7 +764,11 @@ function submitResult(result) {
             }
         }
     }
-    lastSubmission = sendResult(result);
+    const answer = currentAnswer;
+    lastSubmission = sendResult(result).then(data => {
+        if (data && data.answer_id) answer.answerId = data.answer_id;
+        return data;
+    });
     return lastSubmission;
 }
 
@@ -587,6 +778,7 @@ async function sendResult(result) {
     try {
         const response = await fetch('/api/quiz/result', {
             method: 'POST',
+            keepalive: true, // still sent if the page is left right after answering
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 word_id: currentWord.id,
@@ -663,6 +855,8 @@ function showIpa() {
  * Show loading state
  */
 function showLoading() {
+    // Leaving now must not save the previous word under a newly chosen category or mode
+    currentWord = null;
     if (quizSessionDone) quizSessionDone.style.display = 'none';
     quizLoading.style.display = 'block';
     quizError.style.display = 'none';
