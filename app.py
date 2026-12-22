@@ -38,6 +38,18 @@ from utils.settings import (
 )
 from utils.sample_prompts import build_sample_prompt, build_retry_prompt
 from utils.quiz_options import EXTRA_OPTIONS, build_options_prompt, parse_options_reply
+from utils.quiz_schedule import (
+    CREATE_QUIZ_ANSWERS_TABLE_SQL,
+    DAILY_NEW_WORDS,
+    DAILY_WORD_LIMIT,
+    RESULTS_BY_MODE,
+    SCHEDULED_CATEGORIES,
+    is_new_word,
+    is_scheduled,
+    next_schedule,
+    parse_word_ids,
+    recall_estimate,
+)
 from utils.word_match import sentence_uses_word
 from utils.word_types import parse_word_types
 from utils.ipa import IPA_MODEL, build_ipa_prompt, extract_ipa
@@ -992,6 +1004,30 @@ def ensure_srs_columns():
             conn.close()
 
 
+def ensure_quiz_schedule_schema():
+    """
+    Ensure the forgetting-curve schedule's column and table exist:
+    words.last_quizzed (local date of the last quiz answer) and quiz_answers
+    (one row per answer, for undo and for tuning the gaps later).
+    """
+    conn = None
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        cursor.execute("SHOW COLUMNS FROM words LIKE 'last_quizzed'")
+        if not cursor.fetchone():
+            print("  + Adding last_quizzed column...")
+            cursor.execute("ALTER TABLE words ADD COLUMN last_quizzed DATE DEFAULT NULL")
+        cursor.execute(CREATE_QUIZ_ANSWERS_TABLE_SQL)
+        conn.commit()
+        cursor.close()
+    except mysql.connector.Error as err:
+        print(f"[ERROR] Error ensuring quiz schedule schema: {err}")
+    finally:
+        if conn:
+            conn.close()
+
+
 def create_history_record(
     cursor,
     word_id,
@@ -1185,7 +1221,7 @@ def quiz():
     Returns:
         Rendered HTML template
     """
-    return render_template("quiz.html")
+    return render_template("quiz.html", scheduled_categories=SCHEDULED_CATEGORIES)
 
 
 @app.route("/settings")
@@ -3356,6 +3392,221 @@ def generate_quiz_distractors(word, wrong_count):
     raise QuizOptionsError("Couldn't generate the answer options. Please try again.") from last_error
 
 
+QUIZ_WORD_COLUMNS = (
+    "id, word, translation, example_sentence, review_count, category, "
+    "next_review_date, srs_interval, image_file, ipa"
+)
+
+QUIZ_FILTER_SQL = {
+    "image_only": " AND image_file IS NOT NULL AND image_file != ''",
+    "ipa_only": " AND ipa IS NOT NULL AND ipa != ''",
+}
+
+
+def quiz_today():
+    """The quiz's calendar date, in the app's timezone (the database runs on UTC)"""
+    return datetime.now(app_tz()).date()
+
+
+def pick_scheduled_word(cursor, category, filter_mode, exclude_ids, today):
+    """
+    The next word of a category on the forgetting-curve schedule: due words
+    first, the most likely forgotten first, then a few random new ones.
+
+    Args:
+        cursor: MySQL cursor with dictionary=True
+        category: A scheduled category
+        filter_mode: 'none', 'image_only' or 'ipa_only'
+        exclude_ids: Words the page has already asked, or is asking now. Their
+            answers may not be saved yet, so they also count toward the limits.
+        today: The local date
+
+    Returns:
+        The word's row, or None when today's quiz is finished
+    """
+    asked = {}  # word -> whether it was new today
+    if exclude_ids:
+        marks = ", ".join(["%s"] * len(exclude_ids))
+        cursor.execute(
+            f"SELECT word, last_quizzed, next_review_date FROM words WHERE id IN ({marks})",
+            exclude_ids,
+        )
+        for row in cursor.fetchall():
+            asked[row["word"]] = is_new_word(row)
+
+    cursor.execute(
+        """
+        SELECT word, MAX(was_new) AS was_new
+        FROM quiz_answers
+        WHERE quiz_date = %s AND category = %s AND scheduled = 1 AND is_retry = 0
+        GROUP BY word
+        """,
+        (today, category),
+    )
+    for row in cursor.fetchall():
+        asked[row["word"]] = bool(row["was_new"])
+
+    if len(asked) >= DAILY_WORD_LIMIT:
+        return None
+
+    query = f"SELECT {QUIZ_WORD_COLUMNS} FROM words WHERE review_count >= 1 AND category = %s"
+    query += QUIZ_FILTER_SQL.get(filter_mode, "")
+    params = [category]
+    if asked:
+        query += f" AND word NOT IN ({', '.join(['%s'] * len(asked))})"
+        params.extend(asked)
+
+    # Days since the last answer / strength: the same ranking as recall_estimate
+    cursor.execute(
+        query
+        + """
+        AND next_review_date < %s
+        ORDER BY
+            DATEDIFF(%s, COALESCE(last_quizzed, DATE_SUB(next_review_date, INTERVAL COALESCE(srs_interval, 0) DAY)))
+                / GREATEST(COALESCE(srs_interval, 0), 1) DESC,
+            next_review_date ASC,
+            id ASC
+        LIMIT 1
+        """,
+        [*params, today + timedelta(days=1), today],
+    )
+    word = cursor.fetchone()
+    if word or sum(asked.values()) >= DAILY_NEW_WORDS:
+        return word
+
+    cursor.execute(
+        query + " AND next_review_date IS NULL AND last_quizzed IS NULL ORDER BY RAND() LIMIT 1",
+        params,
+    )
+    return cursor.fetchone()
+
+
+def pick_unscheduled_word(cursor, category, filter_mode, mode):
+    """The next word where the forgetting-curve schedule is off; None if there is none"""
+    query = f"SELECT {QUIZ_WORD_COLUMNS} FROM words WHERE review_count >= 1"
+    params = []
+
+    if category and category != "All":
+        query += " AND category = %s"
+        params.append(category)
+
+    query += QUIZ_FILTER_SQL.get(filter_mode, "")
+
+    if mode == 'quiz':
+        # In quiz mode, we want random practice regardless of SRS schedule
+        # since we don't update the schedule on completion
+        query += " ORDER BY RAND() LIMIT 1"
+    else:
+        # Flashcard mode: Strict SRS priority
+        # Add SRS logic: Prioritize overdue items (next_review_date <= NOW)
+        query += " AND (next_review_date <= NOW() OR next_review_date IS NULL)"
+        
+        # Add ordering and limit
+        query += """
+            ORDER BY 
+                CASE WHEN next_review_date IS NULL THEN 1 ELSE 0 END, -- Null dates last
+                next_review_date ASC, -- Overdue first
+                updated_at ASC -- Tie breaker
+            LIMIT 1
+        """
+
+    cursor.execute(query, params)
+    return cursor.fetchone()
+
+
+# What an answer needs to know about the word's schedule
+QUIZ_STATE_SQL = "SELECT word, next_review_date, srs_interval, last_quizzed FROM words WHERE id = %s"
+
+
+def log_quiz_answer(cursor, word_id, state, category, mode, result, today,
+                    interval_after, scheduled=False, is_retry=False):
+    """Save one answer with the word's schedule as it was before it; returns the row id"""
+    cursor.execute(
+        """
+        INSERT INTO quiz_answers
+            (word_id, word, category, mode, result, scheduled, is_retry, was_new, recall_estimate,
+             interval_before, due_before, last_quizzed_before, interval_after, quiz_date)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        """,
+        (
+            word_id, state["word"], category, mode, result, int(scheduled), int(is_retry),
+            int(is_new_word(state)), recall_estimate(state, today),
+            state["srs_interval"], state["next_review_date"], state["last_quizzed"],
+            interval_after, today,
+        ),
+    )
+    return cursor.lastrowid
+
+
+def save_word_schedule(cursor, word_text, interval, due, today, touch=True):
+    """
+    Reschedule a word everywhere it is filed, so one in two categories is not
+    drilled twice. touch=False keeps updated_at, and so the "latest edits" order.
+    """
+    updated_at = "NOW()" if touch else "updated_at"
+    cursor.execute(
+        f"""
+        UPDATE words
+        SET next_review_date = %s, srs_interval = %s, last_quizzed = %s, updated_at = {updated_at}
+        WHERE word = %s
+        """,
+        (due, interval, today, word_text),
+    )
+
+
+def add_quiz_mark(cursor, today):
+    """One more correct multiple-choice answer on today's chart bar"""
+    cursor.execute(
+        """
+        INSERT INTO daily_study_log (date, quiz_score)
+        VALUES (%s, 1)
+        ON DUPLICATE KEY UPDATE quiz_score = quiz_score + 1
+        """,
+        (today,),
+    )
+
+
+def record_scheduled_answer(cursor, word_id, state, category, mode, result, today):
+    """
+    Apply an answer in a scheduled category. A second answer on the same day is
+    the repeat of a missed word: it is logged as practice and changes nothing.
+
+    Returns:
+        The JSON fields describing what happened
+    """
+    cursor.execute(
+        """
+        SELECT 1 FROM quiz_answers
+        WHERE word = %s AND quiz_date = %s AND scheduled = 1 AND is_retry = 0
+        LIMIT 1
+        """,
+        (state["word"], today),
+    )
+    if cursor.fetchone():
+        answer_id = log_quiz_answer(
+            cursor, word_id, state, category, mode, result, today,
+            state["srs_interval"], scheduled=True, is_retry=True,
+        )
+        return {"answer_id": answer_id, "is_retry": True}
+
+    passed = result in ("remember", "correct")
+    interval, due = next_schedule(state, mode, passed, today)
+    save_word_schedule(cursor, state["word"], interval, due, today, touch=mode == "flashcard")
+    answer_id = log_quiz_answer(
+        cursor, word_id, state, category, mode, result, today, interval, scheduled=True
+    )
+    if mode == "flashcard":
+        increment_daily_counter(cursor, word_id)
+    elif passed:
+        add_quiz_mark(cursor, today)
+    return {
+        "answer_id": answer_id,
+        "is_retry": False,
+        "new_interval": interval,
+        "next_review_date": due.isoformat(),
+    }
+
+
 @app.route("/api/quiz/next-word", methods=["GET"])
 def get_next_quiz_word():
     """
@@ -3364,7 +3615,13 @@ def get_next_quiz_word():
     Query Parameters:
         category: Filter by specific category (optional) (default: 'All')
         mode: 'flashcard' or 'quiz' (default: 'flashcard')
-    
+        filter: 'none', 'image_only' or 'ipa_only' (default: 'none')
+        exclude: Comma-separated ids of words already asked on this page; used
+            only by categories on the forgetting-curve schedule
+
+    A scheduled category (SCHEDULED_CATEGORIES) follows pick_scheduled_word in
+    both modes, and answers 404 with reason 'daily_done' when today is finished.
+
     Returns:
         JSON response with word data. 
         If mode='quiz', includes 'options' (list of strings; 4 unless the quiz_choice_count setting says otherwise).
@@ -3384,45 +3641,22 @@ def get_next_quiz_word():
         conn = get_db_connection()
         cursor = conn.cursor(dictionary=True)
 
-        # Base query for the target word
-        query = """
-            SELECT id, word, translation, example_sentence, review_count, category, next_review_date, srs_interval, image_file, ipa
-            FROM words
-            WHERE review_count >= 1
-        """
-        params = []
-
-        # Add category filter if not 'All'
-        if category and category != "All":
-            query += " AND category = %s"
-            params.append(category)
-
-        # Add filter mode
-        if filter_mode == "image_only":
-            query += " AND image_file IS NOT NULL AND image_file != ''"
-        elif filter_mode == "ipa_only":
-            query += " AND ipa IS NOT NULL AND ipa != ''"
-
-        if mode == 'quiz':
-            # In quiz mode, we want random practice regardless of SRS schedule
-            # since we don't update the schedule on completion
-            query += " ORDER BY RAND() LIMIT 1"
+        if is_scheduled(category):
+            word = pick_scheduled_word(
+                cursor, category, filter_mode,
+                parse_word_ids(request.args.get("exclude")), quiz_today(),
+            )
+            if not word:
+                return jsonify(
+                    {
+                        "success": False,
+                        "error": "No more words for today in this category.",
+                        "reason": "daily_done",
+                        "word": None,
+                    }
+                ), 404
         else:
-            # Flashcard mode: Strict SRS priority
-            # Add SRS logic: Prioritize overdue items (next_review_date <= NOW)
-            query += " AND (next_review_date <= NOW() OR next_review_date IS NULL)"
-            
-            # Add ordering and limit
-            query += """
-                ORDER BY 
-                    CASE WHEN next_review_date IS NULL THEN 1 ELSE 0 END, -- Null dates last
-                    next_review_date ASC, -- Overdue first
-                    updated_at ASC -- Tie breaker
-                LIMIT 1
-            """
-
-        cursor.execute(query, params)
-        word = cursor.fetchone()
+            word = pick_unscheduled_word(cursor, category, filter_mode, mode)
 
         if not word:
             return jsonify(
@@ -3471,8 +3705,12 @@ def submit_quiz_result():
         {
             "word_id": 123,
             "result": "remember" | "not_remember" | "correct" | "incorrect",
-            "mode": "flashcard" | "quiz"  (default: "flashcard")
+            "mode": "flashcard" | "quiz"  (default: "flashcard"),
+            "category": the category selected on the page (default: "All")
         }
+
+    In a scheduled category both modes move the word's schedule. Elsewhere only
+    flashcards do, with the older doubling gaps.
     """
     conn = None
     try:
@@ -3486,13 +3724,29 @@ def submit_quiz_result():
         word_id = data["word_id"]
         result = data["result"]
         mode = data.get("mode", "flashcard")
-        
+        category = data.get("category") or "All"
+
+        if is_scheduled(category) and result not in RESULTS_BY_MODE.get(mode, ()):
+            return jsonify({"success": False, "error": "Invalid result value for this mode"}), 400
+
         conn = get_db_connection()
-        cursor = conn.cursor()
+        cursor = conn.cursor(dictionary=True)
         
-        # Helper for today's date in the configured timezone
+        # Now in the configured timezone
         AEST = app_tz()
-        today_aest = datetime.now(AEST).strftime("%Y-%m-%d")
+        today = quiz_today()
+
+        if is_scheduled(category):
+            # Locked, so a double submission is seen as the second answer it is
+            cursor.execute(QUIZ_STATE_SQL + " FOR UPDATE", (word_id,))
+            state = cursor.fetchone()
+            if not state:
+                return jsonify({"success": False, "error": "Word not found"}), 404
+            outcome = record_scheduled_answer(
+                cursor, word_id, state, category, mode, result, today
+            )
+            conn.commit()
+            return jsonify({"success": True, **outcome})
 
         if mode == 'quiz':
             # In Quiz Mode:
@@ -3500,14 +3754,9 @@ def submit_quiz_result():
             # 2. We DO update daily quiz_score if correct
             
             if result == 'correct':
-                # Increment quiz_score for today
-                 cursor.execute("""
-                    INSERT INTO daily_study_log (date, quiz_score)
-                    VALUES (%s, 1)
-                    ON DUPLICATE KEY UPDATE quiz_score = quiz_score + 1
-                """, (today_aest,))
-                 conn.commit()
-                 
+                add_quiz_mark(cursor, today)
+                conn.commit()
+
             return jsonify({"success": True, "message": "Quiz result recorded"})
 
         else:
@@ -3515,13 +3764,9 @@ def submit_quiz_result():
             if result not in ["remember", "not_remember"]:
                 return jsonify({"success": False, "error": "Invalid result value for flashcard mode"}), 400
             
-            cursor = conn.cursor(dictionary=True)
             # Get current SRS state. Read from the row that was answered; the
             # schedule that follows is written to every row sharing the word.
-            cursor.execute(
-                "SELECT word, review_count, next_review_date, srs_interval FROM words WHERE id = %s",
-                (word_id,),
-            )
+            cursor.execute(QUIZ_STATE_SQL, (word_id,))
             word = cursor.fetchone()
 
             if not word:
@@ -3543,15 +3788,9 @@ def submit_quiz_result():
             # Calculate next review date (AEST)
             next_date = datetime.now(AEST) + timedelta(days=new_interval)
 
-            # Update DB. Answering a flashcard reschedules the word everywhere
-            # it is filed, so a word in two categories is not drilled twice.
-            cursor.execute(
-                """
-                UPDATE words
-                SET next_review_date = %s, srs_interval = %s, updated_at = NOW()
-                WHERE word = %s
-            """,
-                (next_date, new_interval, word["word"]),
+            save_word_schedule(cursor, word["word"], new_interval, next_date, today)
+            answer_id = log_quiz_answer(
+                cursor, word_id, word, category, mode, result, today, new_interval
             )
 
             # Increment daily counter. This was calling
@@ -3567,10 +3806,74 @@ def submit_quiz_result():
             return jsonify(
                 {
                     "success": True,
+                    "answer_id": answer_id,
                     "new_interval": new_interval,
                     "next_review_date": next_date.strftime("%Y-%m-%d %H:%M:%S"),
                 }
             )
+
+    except Exception as e:
+        report_api_error(e)
+        return jsonify({"success": False, "error": str(e)}), 500
+    finally:
+        if conn:
+            conn.close()
+
+
+@app.route("/api/quiz/undo", methods=["POST"])
+def undo_quiz_answer():
+    """
+    "I was wrong": turn a flashcard's Remember into Not Remember.
+
+    The schedule is worked out again from the word's state before that answer.
+    The daily review count stays as it is, because the word was still reviewed.
+
+    Request Body:
+        {"answer_id": the id returned by /api/quiz/result}
+    """
+    conn = None
+    try:
+        data = request.get_json(silent=True) or {}
+        answer_id = data.get("answer_id")
+        if not isinstance(answer_id, int):
+            return jsonify({"success": False, "error": "Missing answer_id"}), 400
+
+        conn = get_db_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute("SELECT * FROM quiz_answers WHERE id = %s FOR UPDATE", (answer_id,))
+        answer = cursor.fetchone()
+        if not answer:
+            return jsonify({"success": False, "error": "Answer not found"}), 404
+
+        cursor.execute(
+            "SELECT 1 FROM quiz_answers WHERE word = %s AND id > %s LIMIT 1",
+            (answer["word"], answer_id),
+        )
+        answered_again = cursor.fetchone()
+        if answered_again or answer["is_retry"] or answer["result"] != "remember":
+            return jsonify({"success": False, "error": "This answer can no longer be changed"}), 409
+
+        if answer["scheduled"]:
+            before = {
+                "srs_interval": answer["interval_before"],
+                "next_review_date": answer["due_before"],
+                "last_quizzed": answer["last_quizzed_before"],
+            }
+            interval, due = next_schedule(before, answer["mode"], False, answer["quiz_date"])
+        else:
+            interval, due = 0, datetime.now(app_tz())
+
+        save_word_schedule(cursor, answer["word"], interval, due, answer["quiz_date"])
+        cursor.execute(
+            """
+            UPDATE quiz_answers
+            SET result = 'not_remember', corrected = 1, interval_after = %s
+            WHERE id = %s
+            """,
+            (interval, answer_id),
+        )
+        conn.commit()
+        return jsonify({"success": True, "new_interval": interval})
 
     except Exception as e:
         report_api_error(e)
@@ -3984,6 +4287,7 @@ def create_app():
     ensure_word_images_table()
     ensure_app_settings_table()
     ensure_ipa_column()
+    ensure_quiz_schedule_schema()
     return app
 
 
@@ -4070,6 +4374,7 @@ if __name__ == "__main__":
     ensure_app_settings_table()
     ensure_ipa_column()
     ensure_srs_columns()
+    ensure_quiz_schedule_schema()
     ensure_daily_score_column()
 
 

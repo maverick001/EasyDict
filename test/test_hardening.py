@@ -298,7 +298,7 @@ class TestBackupScript:
 
     def test_covers_every_table(self):
         backup = load_backup_module()
-        for table in ('words', 'word_history', 'categories', 'daily_study_log', 'daily_word_reviews'):
+        for table in ('words', 'word_history', 'categories', 'daily_study_log', 'daily_word_reviews', 'quiz_answers'):
             assert table in backup.ROW_TABLES
         assert backup.IMAGE_TABLE == 'word_images'
 

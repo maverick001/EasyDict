@@ -5,10 +5,14 @@
 ### Changed
 - **Rose Pink Search Box On Phones**: on screens 768px wide or less the search field is now soft rose pink (`#FF9EBB`) with dark rose text instead of green, in every GUI theme and in dark mode. Desktop widths are unchanged.
 - **Plain Image Button Labels**: in the Add New Word popup, the Attach Image and Generate Image buttons no longer have an icon in front of the text. The ✅ still appears once an image is attached.
+- **Forgetting-Curve Quiz For AI_CS (Trial)**: on the quiz page, choosing the AI_CS category now asks the words you are most likely to have forgotten first, up to 25 a day, plus up to 4 random words new to the quiz. Remembering a word lengthens its gap (doubled for flashcards, 1.5 times for multiple choice, 7 days for a first correct answer). A missed word comes back once after about 5 other words and again the next day. Both quiz modes count, and words come due at midnight in your timezone instead of about 10 hours late. Other categories choose words as before.
+- **Example Sentences After You Answer**: the quiz now shows a word's example sentences only after you answer, so they can't give the meaning away. This applies to flashcards and multiple choice.
 ### Fixed
 - **Readable Search Text In Dark Mode**: on desktop, text typed in the vocab page's search box is now light on a dark field in dark mode, like the other text fields. In the Duolingo theme the typed text used to be black on a dark green field, and in the Default theme the box stayed white. The other themes look the same.
 - **Save IPA From The Phone Keyboard**: when you edit a word's IPA on a phone, the key at the bottom right of the keyboard now saves the change, whether it shows as Go or Next. Next used to leave the box without saving. Tapping outside the box still discards the edit.
 - **Add Image Buttons On Phones**: in the Add Image popup, Generate, Save Image and Cancel now fit on one row with their full text showing; before, Save Image and Cancel were cut off. On phones the buttons are a little smaller and Generate / Regenerate have no icon, and the popup now sits in the middle of the screen. Desktop is unchanged.
+### Added
+- **"I Was Wrong" On Flashcards**: after you click Remember and see the meaning, an I was wrong button lets you change the answer to Not Remember, in every category.
 
 
 ## [5.3] - 2026-12-13

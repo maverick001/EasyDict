@@ -15,7 +15,7 @@
 
 </head>
 
-<body class="quiz-page">
+<body class="quiz-page" data-scheduled-categories="{{ scheduled_categories | tojson | forceescape }}">
     <div class="container">
         <!-- Header -->
         <header class="quiz-header app-header">
@@ -76,8 +76,14 @@
             <div id="quizEmpty" class="quiz-empty" style="display: none;">
                 <div class="quiz-empty-icon">🎉</div>
                 <h2>All caught up!</h2>
-                <p>No words found for review (Review Count >= 1).</p>
-                <p>Go back and review some words in the main list first.</p>
+                <div id="quizEmptyNone">
+                    <p>No words found for review (Review Count >= 1).</p>
+                    <p>Go back and review some words in the main list first.</p>
+                </div>
+                <!-- A category on the forgetting-curve schedule is finished for today -->
+                <div id="quizEmptyDaily" style="display: none;">
+                    <p>You've finished today's words in this category. Come back tomorrow for the next ones.</p>
+                </div>
                 <a href="/" class="btn btn-primary" style="margin-top: 1rem;">Back to Vocabulary</a>
             </div>
 
@@ -121,6 +127,11 @@
                 </div>
 
                 <div id="feedbackArea" class="quiz-feedback" style="display: none; margin-top: 1rem; font-weight: bold;"></div>
+
+                <!-- Flashcards: shown with the meaning after Remember -->
+                <button id="undoBtn" class="btn btn-secondary btn-sm" type="button"
+                    title="Change this answer to Not Remember"
+                    style="display: none; margin-top: 1rem;">I was wrong</button>
 
                 <button id="nextBtn" class="btn btn-next" style="display: none;">Next Word →</button>
             </div>

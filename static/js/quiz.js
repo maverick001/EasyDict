@@ -15,6 +15,21 @@ let sessionAnswered = 0;
 // if it failed
 let prefetchedQuestion = null;
 
+// Categories on the forgetting-curve schedule (utils/quiz_schedule.py)
+const SCHEDULED_CATEGORIES = JSON.parse(document.body.dataset.scheduledCategories || '[]');
+// A missed word comes back once after this many other words
+const RETRY_AFTER_WORDS = 5;
+// Missed words waiting to come back: {word, url, readyAt}
+let retryQueue = [];
+// Whether the word on screen is one of those, so its answer is only practice
+let isRetry = false;
+// Scheduled words answered on this page today, so none is asked again before
+// its answer is saved
+let answeredIds = new Set();
+let answeredDay = '';
+// The last answer being saved: a promise of the server's reply, or of null
+let lastSubmission = Promise.resolve(null);
+
 // DOM Elements
 const quizLoading = document.getElementById('quizLoading');
 const quizError = document.getElementById('quizError');
@@ -50,6 +65,7 @@ const notRememberBtn = document.getElementById('notRememberBtn');
 const nextBtn = document.getElementById('nextBtn');
 const retryBtn = document.getElementById('retryBtn');
 const editWordBtn = document.getElementById('editWordBtn');
+const undoBtn = document.getElementById('undoBtn');
 
 /**
  * Initialize quiz on page load
@@ -105,6 +121,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     rememberBtn.addEventListener('click', () => handleResult('remember'));
     notRememberBtn.addEventListener('click', () => handleResult('not_remember'));
     nextBtn.addEventListener('click', loadNextWord);
+    undoBtn.addEventListener('click', undoRemember);
     retryBtn.addEventListener('click', loadNextWord);
     if (newSessionBtn) {
         newSessionBtn.addEventListener('click', () => {
@@ -124,7 +141,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (e.key !== 'ArrowRight' || e.repeat) return;
         if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
         if (e.target.closest('select, input, textarea')) return;
-        if (nextBtn.style.display === 'none') return;
+        if (nextBtn.style.display === 'none' || nextBtn.disabled) return;
         e.preventDefault();
         loadNextWord();
     });
@@ -206,8 +223,31 @@ function nextWordUrl(mode = currentMode) {
     return `/api/quiz/next-word?category=${encodeURIComponent(category)}&mode=${mode}&filter=${filter}`;
 }
 
-/** Fetch one question: {status, data} */
-async function fetchQuestion(url) {
+function isScheduledCategory() {
+    return SCHEDULED_CATEGORIES.includes(categorySelect.value);
+}
+
+/** Ids of the scheduled words answered today; a page left open overnight starts afresh */
+function idsAnsweredToday() {
+    const day = new Date().toDateString();
+    if (day !== answeredDay) {
+        answeredDay = day;
+        answeredIds = new Set();
+    }
+    return answeredIds;
+}
+
+/**
+ * Fetch one question: {status, data}. In a scheduled category the request also
+ * names the words not to ask: those answered today and onScreenId, the word
+ * being answered now.
+ */
+async function fetchQuestion(url, onScreenId = null) {
+    if (isScheduledCategory()) {
+        const ids = new Set(idsAnsweredToday());
+        if (onScreenId !== null) ids.add(onScreenId);
+        if (ids.size > 0) url += `&exclude=${[...ids].join(',')}`;
+    }
     const response = await fetch(url);
     return { status: response.status, data: await response.json() };
 }
@@ -221,8 +261,10 @@ async function fetchQuestion(url) {
 function prefetchNextQuestion(url) {
     if (currentMode !== 'quiz') return;
     if (sessionLimit > 0 && sessionAnswered + 1 >= sessionLimit) return;
+    // Still there when a missed word was shown instead of it
+    if (prefetchedQuestion && prefetchedQuestion.url === url) return;
     // A failed prefetch is not an error: the question is requested again on Next
-    const result = fetchQuestion(url).catch(() => null);
+    const result = fetchQuestion(url, currentWord.id).catch(() => null);
     prefetchedQuestion = { url, result };
 }
 
@@ -236,6 +278,9 @@ function prefetchNextQuestion(url) {
 function prefetchToggleQuestion() {
     if (currentMode !== 'flashcard') return;
     if (sessionLimit > 0 && sessionAnswered >= sessionLimit) return;
+    // On a schedule every flashcard answer changes which question comes next, so
+    // one would be fetched per card for nothing. The switch then takes a second.
+    if (isScheduledCategory() && idsAnsweredToday().size > 0) return;
     const url = nextWordUrl('quiz');
     if (prefetchedQuestion && prefetchedQuestion.url === url) return;
     // A failed prefetch is not an error: the question is requested again on the switch
@@ -255,12 +300,67 @@ function dropQuestionFetchedAhead() {
     prefetchToggleQuestion();
 }
 
+/** Have a missed word come back later in this session (scheduled categories only) */
+function queueRetry(word, url) {
+    retryQueue.push({ word, url, readyAt: idsAnsweredToday().size + RETRY_AFTER_WORDS });
+}
+
+/**
+ * Show a missed word again. Its options are reused in a new order, so
+ * no new ones are generated.
+ *
+ * @param {string} url - only words missed in this category, mode and filter
+ * @param {boolean} nothingElse - true when no other word is left to wait for
+ * @returns {Promise<boolean>} false if there is no word to show yet
+ */
+async function showMissedWord(url, nothingElse) {
+    const index = retryQueue.findIndex(item =>
+        item.url === url && (nothingElse || idsAnsweredToday().size >= item.readyAt));
+    if (index === -1) return false;
+    const [{ word }] = retryQueue.splice(index, 1);
+    showLoading();
+    resetCard();
+    // The first answer must be saved before this one, or this one would count
+    await lastSubmission;
+    await refreshWord(word);
+    if (word.options) shuffle(word.options);
+    currentWord = word;
+    isRetry = true;
+    displayWord(word);
+    return true;
+}
+
+/** Pick up edits made since the word was fetched; on failure it stays as it was */
+async function refreshWord(word) {
+    try {
+        const response = await fetch(`/api/words/${word.id}`);
+        const data = await response.json();
+        if (!data.success) return;
+        if (word.options) {
+            word.options = word.options.map(option =>
+                option === word.translation ? data.word.translation : option);
+        }
+        Object.assign(word, data.word);
+    } catch (error) {
+        console.error('Could not refresh the word:', error);
+    }
+}
+
+function shuffle(items) {
+    for (let i = items.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [items[i], items[j]] = [items[j], items[i]];
+    }
+}
+
 /**
  * Load the next word for review
  */
 async function loadNextWord() {
     try {
-        if (sessionLimit > 0 && sessionAnswered >= sessionLimit) {
+        const sessionOver = sessionLimit > 0 && sessionAnswered >= sessionLimit;
+        if (await showMissedWord(nextWordUrl(), sessionOver)) return;
+        if (sessionOver) {
             showSessionDone();
             return;
         }
@@ -284,7 +384,8 @@ async function loadNextWord() {
         const { status, data } = result;
 
         if (status === 404) {
-            showEmpty();
+            if (await showMissedWord(url, true)) return;
+            showEmpty(data.reason === 'daily_done');
             return;
         }
 
@@ -294,6 +395,7 @@ async function loadNextWord() {
         }
 
         currentWord = data.word;
+        isRetry = false;
         displayWord(currentWord);
         prefetchNextQuestion(url);
 
@@ -326,6 +428,10 @@ function displayWord(word) {
     } else {
         sentencesDisplay.innerHTML = '<p><em>No example sentence available.</em></p>';
     }
+
+    // The sentences could give the meaning away, so they wait for the answer
+    // (handleResult, handleChoiceSelection)
+    sentencesDisplay.style.display = 'none';
 
     if (currentMode === 'flashcard') {
         translationDisplay.textContent = word.translation;
@@ -367,7 +473,7 @@ function handleChoiceSelection(btn, selectedText) {
 
     if (isCorrect) {
         btn.classList.add('correct');
-        feedbackArea.textContent = "Correct! +1 Mark";
+        feedbackArea.textContent = isRetry ? "Correct!" : "Correct! +1 Mark";
         feedbackArea.style.color = "#10b981";
         // Submit 'correct' result
         submitResult('correct');
@@ -387,6 +493,7 @@ function handleChoiceSelection(btn, selectedText) {
         submitResult('incorrect');
     }
 
+    sentencesDisplay.style.display = '';
     feedbackArea.style.display = 'block';
     nextBtn.style.display = 'block';
     nextBtn.focus();
@@ -400,13 +507,18 @@ function handleChoiceSelection(btn, selectedText) {
 async function handleResult(result) {
     if (!currentWord) return;
     try {
-        // Optimistic UI update: Show translation
+        // Optimistic UI update: Show example sentences and translation
+        sentencesDisplay.style.display = '';
         translationDisplay.style.display = 'block';
         actionButtons.style.display = 'none';
         nextBtn.style.display = 'block';
         nextBtn.focus();
         showWordImage();
         showIpa();
+        if (result === 'remember' && !isRetry) {
+            undoBtn.disabled = false;
+            undoBtn.style.display = 'block';
+        }
 
         await submitResult(result);
 
@@ -416,10 +528,62 @@ async function handleResult(result) {
 }
 
 /**
+ * "I was wrong": change the Remember just clicked to Not Remember
+ */
+async function undoRemember() {
+    const word = currentWord;
+    const url = nextWordUrl();
+    const scheduled = isScheduledCategory();
+    undoBtn.disabled = true;
+    nextBtn.disabled = true; // the change decides whether the word comes back
+    let changed = false;
+    try {
+        const saved = await lastSubmission;
+        if (saved && saved.answer_id) {
+            const response = await fetch('/api/quiz/undo', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ answer_id: saved.answer_id })
+            });
+            changed = (await response.json()).success;
+        }
+    } catch (error) {
+        console.error('Error changing the answer:', error);
+    }
+    nextBtn.disabled = false;
+    if (changed && scheduled) queueRetry(word, url);
+    if (currentWord !== word) return;
+
+    feedbackArea.textContent = changed ? 'Changed to Not Remember.' : "Couldn't change the answer. Please try again.";
+    feedbackArea.style.color = changed ? '' : '#ef4444';
+    feedbackArea.style.display = 'block';
+    undoBtn.disabled = false;
+    if (changed) undoBtn.style.display = 'none';
+    nextBtn.focus();
+}
+
+/**
  * Submit result to API
  */
-async function submitResult(result) {
-    sessionAnswered++;
+function submitResult(result) {
+    if (!isRetry) {
+        sessionAnswered++;
+        if (isScheduledCategory()) {
+            idsAnsweredToday().add(currentWord.id);
+            // The question waiting for the toggle was chosen before this answer
+            if (currentMode === 'flashcard') prefetchedQuestion = null;
+            if (result === 'not_remember' || result === 'incorrect') {
+                queueRetry(currentWord, nextWordUrl());
+            }
+        }
+    }
+    lastSubmission = sendResult(result);
+    return lastSubmission;
+}
+
+/** Save an answer; resolves to the server's reply, or null if it was not saved */
+async function sendResult(result) {
+    const mode = currentMode;
     try {
         const response = await fetch('/api/quiz/result', {
             method: 'POST',
@@ -427,19 +591,24 @@ async function submitResult(result) {
             body: JSON.stringify({
                 word_id: currentWord.id,
                 result: result,
-                mode: currentMode
+                mode: mode,
+                category: categorySelect.value
             })
         });
-        
+
         const data = await response.json();
         if (!data.success) {
             console.error('Failed to save result:', data.error);
-        } else if (currentMode === 'quiz' && result === 'correct') {
+            return null;
+        }
+        if (mode === 'quiz' && result === 'correct') {
             // Update chart if we got a point
             loadQuizStats();
         }
+        return data;
     } catch (error) {
         console.error('Error submitting result:', error);
+        return null;
     }
 }
 
@@ -450,6 +619,7 @@ function resetCard() {
     translationDisplay.style.display = 'none';
     actionButtons.style.display = 'flex';
     nextBtn.style.display = 'none';
+    undoBtn.style.display = 'none';
     feedbackArea.style.display = 'none';
     wordDisplay.textContent = '';
     sentencesDisplay.innerHTML = '';
@@ -513,8 +683,12 @@ function showError(message) {
 
 /**
  * Show empty state (no more words)
+ *
+ * @param {boolean} dailyDone - true when a scheduled category is finished for today
  */
-function showEmpty() {
+function showEmpty(dailyDone = false) {
+    document.getElementById('quizEmptyNone').style.display = dailyDone ? 'none' : 'block';
+    document.getElementById('quizEmptyDaily').style.display = dailyDone ? 'block' : 'none';
     quizLoading.style.display = 'none';
     quizError.style.display = 'none';
     quizEmpty.style.display = 'block';
