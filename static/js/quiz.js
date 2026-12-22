@@ -429,9 +429,9 @@ function displayWord(word) {
         sentencesDisplay.innerHTML = '<p><em>No example sentence available.</em></p>';
     }
 
-    // On a flashcard the sentences could give the meaning away, so they wait
-    // for the answer (handleResult)
-    sentencesDisplay.style.display = currentMode === 'flashcard' ? 'none' : '';
+    // The sentences could give the meaning away, so they wait for the answer
+    // (handleResult, handleChoiceSelection)
+    sentencesDisplay.style.display = 'none';
 
     if (currentMode === 'flashcard') {
         translationDisplay.textContent = word.translation;
@@ -493,6 +493,7 @@ function handleChoiceSelection(btn, selectedText) {
         submitResult('incorrect');
     }
 
+    sentencesDisplay.style.display = '';
     feedbackArea.style.display = 'block';
     nextBtn.style.display = 'block';
     nextBtn.focus();

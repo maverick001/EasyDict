@@ -173,8 +173,8 @@ def test_quiz_page_knows_the_scheduled_categories(monkeypatch):
     assert 'data-scheduled-categories="[&#34;AI_CS&#34;]"' in page
 
 
-def test_flashcard_hides_the_sentences_until_answered():
+def test_sentences_are_hidden_until_answered():
     source = read_source('static', 'js', 'quiz.js')
-    assert "sentencesDisplay.style.display = currentMode === 'flashcard' ? 'none' : ''" in (
-        js_function_body(source, 'displayWord'))
-    assert "sentencesDisplay.style.display = ''" in js_function_body(source, 'handleResult')
+    assert "sentencesDisplay.style.display = 'none'" in js_function_body(source, 'displayWord')
+    for answer in ('handleResult', 'handleChoiceSelection'):
+        assert "sentencesDisplay.style.display = ''" in js_function_body(source, answer)
