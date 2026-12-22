@@ -27,6 +27,8 @@ let isRetry = false;
 // its answer is saved
 let answeredIds = new Set();
 let answeredDay = '';
+// Scheduled words Gemini gave no options for: passed over until the others are done
+const skippedIds = new Set();
 // The last answer being saved: a promise of the server's reply, or of null
 let lastSubmission = Promise.resolve(null);
 
@@ -239,17 +241,22 @@ function idsAnsweredToday() {
 
 /**
  * Fetch one question: {status, data}. In a scheduled category the request also
- * names the words not to ask: those answered today and onScreenId, the word
- * being answered now.
+ * names the words not to ask: those answered today, onScreenId (the word being
+ * answered now) and, for multiple choice, those without options.
  */
 async function fetchQuestion(url, onScreenId = null) {
     if (isScheduledCategory()) {
         const ids = new Set(idsAnsweredToday());
         if (onScreenId !== null) ids.add(onScreenId);
         if (ids.size > 0) url += `&exclude=${[...ids].join(',')}`;
+        if (skippedIds.size > 0) url += `&skip=${[...skippedIds].join(',')}`;
     }
+    const scheduled = isScheduledCategory();
     const response = await fetch(url);
-    return { status: response.status, data: await response.json() };
+    const data = await response.json();
+    // The schedule would pick the same word again, so Retry must pass it over
+    if (scheduled && response.status === 503 && data.word_id) skippedIds.add(data.word_id);
+    return { status: response.status, data };
 }
 
 /**
@@ -379,6 +386,11 @@ async function loadNextWord() {
         // A prefetch that failed (network error, 500, 503 from Gemini) is not
         // shown as an error: ask again, as every Next click did before prefetching.
         if (!result || !(result.status === 404 || result.data.success)) {
+            result = await fetchQuestion(url);
+        }
+        // Nothing else is left: give the words passed over another try
+        if (result.status === 404 && currentMode === 'quiz' && skippedIds.size > 0) {
+            skippedIds.clear();
             result = await fetchQuestion(url);
         }
         const { status, data } = result;

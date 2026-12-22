@@ -3408,10 +3408,11 @@ def quiz_today():
     return datetime.now(app_tz()).date()
 
 
-def pick_scheduled_word(cursor, category, filter_mode, exclude_ids, today):
+def pick_scheduled_word(cursor, category, filter_mode, exclude_ids, skip_ids, today):
     """
-    The next word of a category on the forgetting-curve schedule: due words
-    first, the most likely forgotten first, then a few random new ones.
+    The next word of a category on the forgetting-curve schedule: words missed
+    last time first, then the other due words, the most likely forgotten first,
+    then a few random new ones.
 
     Args:
         cursor: MySQL cursor with dictionary=True
@@ -3419,6 +3420,7 @@ def pick_scheduled_word(cursor, category, filter_mode, exclude_ids, today):
         filter_mode: 'none', 'image_only' or 'ipa_only'
         exclude_ids: Words the page has already asked, or is asking now. Their
             answers may not be saved yet, so they also count toward the limits.
+        skip_ids: Words to pass over without counting them as asked
         today: The local date
 
     Returns:
@@ -3455,14 +3457,21 @@ def pick_scheduled_word(cursor, category, filter_mode, exclude_ids, today):
     if asked:
         query += f" AND word NOT IN ({', '.join(['%s'] * len(asked))})"
         params.extend(asked)
+    if skip_ids:
+        query += f" AND id NOT IN ({', '.join(['%s'] * len(skip_ids))})"
+        params.extend(skip_ids)
 
-    # Days since the last answer / strength: the same ranking as recall_estimate
+    last_answer = "COALESCE(last_quizzed, DATE_SUB(next_review_date, INTERVAL COALESCE(srs_interval, 0) DAY))"
+    # A gap of at most a day means the last answer was a miss. Those words keep
+    # some strength, so by recall alone the daily limit could cut them off.
+    # The rest: days since the last answer / strength, as in recall_estimate.
     cursor.execute(
         query
-        + """
+        + f"""
         AND next_review_date < %s
         ORDER BY
-            DATEDIFF(%s, COALESCE(last_quizzed, DATE_SUB(next_review_date, INTERVAL COALESCE(srs_interval, 0) DAY)))
+            DATEDIFF(next_review_date, {last_answer}) <= 1 DESC,
+            DATEDIFF(%s, {last_answer})
                 / GREATEST(COALESCE(srs_interval, 0), 1) DESC,
             next_review_date ASC,
             id ASC
@@ -3618,6 +3627,8 @@ def get_next_quiz_word():
         filter: 'none', 'image_only' or 'ipa_only' (default: 'none')
         exclude: Comma-separated ids of words already asked on this page; used
             only by categories on the forgetting-curve schedule
+        skip: Comma-separated ids of words whose options could not be generated;
+            used only by those categories, with mode 'quiz'
 
     A scheduled category (SCHEDULED_CATEGORIES) follows pick_scheduled_word in
     both modes, and answers 404 with reason 'daily_done' when today is finished.
@@ -3627,7 +3638,7 @@ def get_next_quiz_word():
         If mode='quiz', includes 'options' (list of strings; 4 unless the quiz_choice_count setting says otherwise).
         The wrong options are written by Gemini as other members of the right answer's
         group, in its format; there are fewer than that when some were rejected. If Gemini
-        cannot supply any, the answer is a 503 with an error message.
+        cannot supply any, the answer is a 503 with an error message and the word_id.
     """
     conn = None
     try:
@@ -3644,7 +3655,9 @@ def get_next_quiz_word():
         if is_scheduled(category):
             word = pick_scheduled_word(
                 cursor, category, filter_mode,
-                parse_word_ids(request.args.get("exclude")), quiz_today(),
+                parse_word_ids(request.args.get("exclude")),
+                parse_word_ids(request.args.get("skip")) if mode == "quiz" else [],
+                quiz_today(),
             )
             if not word:
                 return jsonify(
@@ -3678,7 +3691,7 @@ def get_next_quiz_word():
             try:
                 distractors = generate_quiz_distractors(word, wrong_count)
             except QuizOptionsError as err:
-                return jsonify({"success": False, "error": str(err)}), 503
+                return jsonify({"success": False, "error": str(err), "word_id": word["id"]}), 503
 
             # Combine and shuffle
             import random
