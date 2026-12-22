@@ -10,7 +10,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from test_review_fixes import ScriptedCursor, run_route  # noqa: E402,F401
+from test_review_fixes import ScriptedCursor, js_function_body, read_source, run_route  # noqa: E402,F401
 from utils.quiz_schedule import (  # noqa: E402
     DAILY_WORD_LIMIT,
     MAX_STRENGTH,
@@ -171,3 +171,10 @@ def test_quiz_page_knows_the_scheduled_categories(monkeypatch):
     monkeypatch.setitem(app_module.app.config, 'SITE_PASSWORD', None)
     page = app_module.app.test_client().get('/quiz').get_data(as_text=True)
     assert 'data-scheduled-categories="[&#34;AI_CS&#34;]"' in page
+
+
+def test_flashcard_hides_the_sentences_until_answered():
+    source = read_source('static', 'js', 'quiz.js')
+    assert "sentencesDisplay.style.display = currentMode === 'flashcard' ? 'none' : ''" in (
+        js_function_body(source, 'displayWord'))
+    assert "sentencesDisplay.style.display = ''" in js_function_body(source, 'handleResult')

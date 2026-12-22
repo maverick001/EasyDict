@@ -429,6 +429,10 @@ function displayWord(word) {
         sentencesDisplay.innerHTML = '<p><em>No example sentence available.</em></p>';
     }
 
+    // On a flashcard the sentences could give the meaning away, so they wait
+    // for the answer (handleResult)
+    sentencesDisplay.style.display = currentMode === 'flashcard' ? 'none' : '';
+
     if (currentMode === 'flashcard') {
         translationDisplay.textContent = word.translation;
     } else {
@@ -502,7 +506,8 @@ function handleChoiceSelection(btn, selectedText) {
 async function handleResult(result) {
     if (!currentWord) return;
     try {
-        // Optimistic UI update: Show translation
+        // Optimistic UI update: Show example sentences and translation
+        sentencesDisplay.style.display = '';
         translationDisplay.style.display = 'block';
         actionButtons.style.display = 'none';
         nextBtn.style.display = 'block';
