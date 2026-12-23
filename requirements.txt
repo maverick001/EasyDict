@@ -2,14 +2,14 @@
 # Install with: pip install -r requirements.txt
 
 # Flask Framework
-Flask==3.0.0
-Werkzeug==3.0.1
+Flask==3.1.3
+Werkzeug==3.1.9
 
 # MySQL Database Connector
-mysql-connector-python==8.2.0
+mysql-connector-python==9.7.0
 
 # Environment Variables Management
-python-dotenv==1.0.0
+python-dotenv==1.2.4
 
 # Additional Utilities
 requests>=2.31.0
@@ -28,13 +28,12 @@ tzdata>=2024.1
 openai>=1.0.0
 
 # Image Processing
-Pillow==10.1.0
+Pillow==13.0.0
 
 # Security - Rate Limiting
 Flask-Limiter==3.5.0
 
 # Monitoring (optional, inactive until keys are set in .env)
 sentry-sdk[flask]==2.73.0
-# Langfuse is not listed: its OpenTelemetry deps need protobuf>=5, which conflicts
-# with mysql-connector-python 8.2.0 (protobuf<=4.21.12). utils/monitoring.py falls
-# back to plain OpenAI when it is not installed.
+# Langfuse is not listed because it is only used for local runs. utils/monitoring.py
+# falls back to plain OpenAI when it is not installed.
