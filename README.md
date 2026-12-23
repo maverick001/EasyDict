@@ -4,7 +4,7 @@
 
 ![License](https://img.shields.io/badge/license-MIT-blue.svg)
 ![Python](https://img.shields.io/badge/python-3.11%2B-blue)
-![Flask](https://img.shields.io/badge/flask-3.0.0-green)
+![Flask](https://img.shields.io/badge/flask-3.1.3-green)
 ![MySQL](https://img.shields.io/badge/mysql-8.0-orange)
 
 <p align="center">
@@ -111,7 +111,7 @@ Open **http://localhost:5001** and log in. The server is reachable from other de
 
 ### Docker (experimental, untested)
 
-`docker compose up --build` uses the included `Dockerfile` and `docker-compose.yml`, which have not been built or tested yet. Inside a container `DB_HOST=localhost` points at the container, so use `host.docker.internal` (Docker Desktop) or your hosted database. Compose does not start MySQL, and the image uses Python 3.9 rather than the tested 3.11.
+`docker compose up --build` uses the included `Dockerfile` and `docker-compose.yml`, which have not been built or tested yet. Inside a container `DB_HOST=localhost` points at the container, so use `host.docker.internal` (Docker Desktop) or your hosted database. Compose does not start MySQL.
 
 ## 📖 Using the App
 

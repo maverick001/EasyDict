@@ -1,5 +1,5 @@
-# Use official Python 3.9 slim image
-FROM python:3.9-slim
+# Use official Python 3.11 slim image (Pillow 13 needs 3.11+)
+FROM python:3.11-slim
 
 # Set working directory
 WORKDIR /app
