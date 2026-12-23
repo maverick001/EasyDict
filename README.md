@@ -15,7 +15,7 @@
 
 - **Cloud Hosted**: Deployed on Vercel with Aiven MySQL database for access anywhere
 - **Secure Access**: Password-protected site with login rate limiting to prevent brute force attacks
-- **AI-Powered Word Entry**: Auto-generate translations and example sentences with Google Gemini (Gemini 4 Hydrogen by default, or Gemini 3.5 Flash-Lite)
+- **AI-Powered Word Entry**: Auto-generate translations and example sentences with Google Gemini (Gemini 3.5 Flash-Lite by default, chosen over the Gemini 4 series for its speed and lower cost; Gemini 4 Hydrogen is also available)
 - **Private Word Images**: Attach pictures to a word; they live in your database and are shown only to logged-in users
 - **Smart Quiz**: Spaced repetition based on the Ebbinghaus forgetting curve, with a flashcard mode, a multiple-choice mode (Gemini writes the wrong choices: other members of the answer's group, in the same format and word type; needs `GOOGLE_API_KEY`), Image-only / IPA-only filters and a daily progress chart
 - **Browse by Category**: Organize and review vocabulary by 20+ categories, and file a word under more than one category
@@ -123,11 +123,11 @@ Open **http://localhost:5001** and log in. The server is reachable from other de
 
 ## 🛠️ Optional Monitoring
 
-[Sentry](https://sentry.io) (errors) and [Langfuse](https://langfuse.com) (Gemini call traces) stay off until you set `SENTRY_DSN` or the `LANGFUSE_*` keys in `.env`; neither runs when `SKIP_DB=true`. Sentry comes with `requirements.txt`. Langfuse does not (its dependencies clash with the pinned `mysql-connector-python`), so install it yourself with `pip install langfuse` where you start the app. Traces go to Langfuse's cloud, not to your disk, and a Vercel deployment sends none.
+[Sentry](https://sentry.io) (errors) and [Langfuse](https://langfuse.com) (Gemini call traces) stay off until you set `SENTRY_DSN` or the `LANGFUSE_*` keys in `.env`; neither runs when `SKIP_DB=true`. Sentry comes with `requirements.txt`. Langfuse does not (it is only used for local runs), so install it yourself with `pip install langfuse` where you start the app. Traces go to Langfuse's cloud, not to your disk, and a Vercel deployment sends none.
 
 ## 📊 Database
 
-The core tables are `words` and `categories`. The setup scripts and the app's first start also create `word_images`, `word_history`, `daily_study_log` and `daily_word_reviews`.
+The core tables are `words` and `categories`. The setup scripts and the app's first start also create `word_images`, `word_history`, `daily_study_log`, `daily_word_reviews`, `quiz_answers` and `app_settings`.
 
 ## 📝 License
 
