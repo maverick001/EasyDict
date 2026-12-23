@@ -3,6 +3,7 @@
 
 ## [Unreleased]
 ### Changed
+- **Faster First Visit**: the welcome page now opens sooner when the app hasn't been used for a while. The server no longer loads its AI library or opens every database connection before showing the page; the AI library loads in the background just afterwards. Fonts come from the app instead of Google, and the daily count and word debt load when you open your first word.
 - **Rose Pink Search Box On Phones**: on screens 768px wide or less the search field is now soft rose pink (`#FF9EBB`) with dark rose text instead of green, in every GUI theme and in dark mode. Desktop widths are unchanged.
 - **Plain Image Button Labels**: in the Add New Word popup, the Attach Image and Generate Image buttons no longer have an icon in front of the text. The ✅ still appears once an image is attached.
 - **Forgetting-Curve Quiz For AI_CS (Trial)**: on the quiz page, choosing the AI_CS category now asks the words you are most likely to have forgotten first, up to 25 a day, plus up to 4 random words new to the quiz. Remembering a word lengthens its gap (doubled for flashcards, 1.5 times for multiple choice, 7 days for a first correct answer). A missed word comes back once after about 5 other words and again the next day. Both quiz modes count, and words come due at midnight in your timezone instead of about 10 hours late. Other categories choose words as before.

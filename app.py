@@ -63,11 +63,11 @@ from utils.monitoring import (
     flush_langfuse,
 )
 from datetime import datetime, date, timedelta, timezone
-from openai import BadRequestError
 from PIL import Image
 import io
 import hashlib
 import sys
+import threading
 import time
 import traceback
 from flask_limiter import Limiter
@@ -76,7 +76,37 @@ from flask_limiter.util import get_remote_address
 # Optional monitoring (off unless keys are set and SKIP_DB is not true).
 # Sentry must start before the Flask app is created.
 init_sentry()
-OpenAI = get_openai_class()
+
+# The OpenAI client class. Importing it takes longer than starting the rest of
+# the app, so it is loaded by load_openai() instead of here.
+OpenAI = None
+_openai_lock = threading.Lock()
+
+
+def load_openai():
+    """Return the OpenAI client class, importing it on the first call"""
+    global OpenAI
+    with _openai_lock:
+        if OpenAI is None:
+            OpenAI = get_openai_class()
+        return OpenAI
+
+
+def preload_openai():
+    """
+    Load OpenAI in the background so the first Generate does not wait for it.
+    A Generate that arrives earlier waits only for the rest of the import.
+    """
+
+    def _load():
+        try:
+            load_openai()
+        except Exception as err:  # the next Generate tries again and reports it
+            print(f"[WARN] Could not preload OpenAI: {err}")
+
+    if OpenAI is None:
+        threading.Thread(target=_load, daemon=True).start()
+
 
 # Initialize Flask application
 app = Flask(__name__)
@@ -266,19 +296,28 @@ def logout():
 
 # Initialize MySQL connection pool for better performance
 db_pool = None
+# Connections opened so far, up to DB_POOL_SIZE. Guarded by _db_pool_lock.
+_db_pool_opened = 0
+_db_pool_lock = threading.Lock()
 
 
 def init_db_pool():
     """
     Initialize MySQL connection pool
     Connection pooling improves performance for concurrent requests
+
+    Opens one connection, so the first page does not wait for all of them;
+    get_db_connection() opens the others when they are needed.
     """
-    global db_pool
+    global db_pool, _db_pool_opened
     try:
-        db_pool = pooling.MySQLConnectionPool(
+        # Without connection settings the constructor opens no connections
+        pool = pooling.MySQLConnectionPool(
             pool_name="bkdict_pool",
             pool_size=app.config["DB_POOL_SIZE"],
             pool_reset_session=True,
+        )
+        pool.set_config(
             host=app.config["DB_HOST"],
             port=app.config["DB_PORT"],
             user=app.config["DB_USER"],
@@ -287,6 +326,8 @@ def init_db_pool():
             charset="utf8mb4",
             collation="utf8mb4_unicode_ci",
         )
+        pool.add_connection()
+        db_pool, _db_pool_opened = pool, 1
         print("[OK] Database connection pool initialized successfully")
     except mysql.connector.Error as err:
         print(f"[ERROR] Error initializing database pool: {err}")
@@ -295,19 +336,37 @@ def init_db_pool():
 
 def get_db_connection():
     """
-    Get a database connection from the pool
+    Get a database connection from the pool, opening another one when all the
+    open ones are in use and the pool is not yet at DB_POOL_SIZE
 
     Returns:
         MySQL connection object
 
     Raises:
         Exception if connection pool is not initialized
+        PoolError if all DB_POOL_SIZE connections are in use
     """
-    if db_pool is None:
-        init_db_pool()
-        # Schema is now managed by init_aiven_db.py and migrations
-        # We no longer need to check this on every startup
-    return db_pool.get_connection()
+    global _db_pool_opened
+    with _db_pool_lock:  # requests that arrive together must share one pool
+        if db_pool is None:
+            init_db_pool()
+            # Schema is now managed by init_aiven_db.py and migrations
+            # We no longer need to check this on every startup
+    while True:
+        try:
+            return db_pool.get_connection()
+        except mysql.connector.errors.PoolError:
+            with _db_pool_lock:
+                if _db_pool_opened >= app.config["DB_POOL_SIZE"]:
+                    raise
+                _db_pool_opened += 1
+            try:
+                db_pool.add_connection()
+            except Exception:
+                with _db_pool_lock:
+                    _db_pool_opened -= 1
+                raise
+            # Loop: another request may take the new connection first
 
 
 def ensure_word_history_table():
@@ -1425,7 +1484,10 @@ def get_categories():
 
         categories = cursor.fetchall()
 
-        return jsonify({"success": True, "categories": categories})
+        response = jsonify({"success": True, "categories": categories})
+        # The welcome page's last start-up request, so nothing is waiting now
+        response.call_on_close(preload_openai)
+        return response
 
     except Exception as e:
         report_api_error(e)
@@ -3002,11 +3064,12 @@ def gemini_client(**options):
     The shared Gemini client (OpenAI-compatible) for these options, created on
     first use. Options such as timeout and max_retries go to the client as is.
     """
-    # OpenAI is part of the key so a stand-in client (tests) never reuses a real one
-    key = (OpenAI, app.config["GEMINI_API_KEY"], tuple(sorted(options.items())))
+    openai_class = load_openai()
+    # The class is part of the key so a stand-in client (tests) never reuses a real one
+    key = (openai_class, app.config["GEMINI_API_KEY"], tuple(sorted(options.items())))
     client = _gemini_clients.get(key)
     if client is None:
-        client = OpenAI(api_key=app.config["GEMINI_API_KEY"], base_url=GEMINI_BASE_URL, **options)
+        client = openai_class(api_key=app.config["GEMINI_API_KEY"], base_url=GEMINI_BASE_URL, **options)
         _gemini_clients[key] = client
     return client
 
@@ -3038,6 +3101,8 @@ def create_gemini_completion(client, model, prompt, trace_name, effort=_CONFIGUR
     if effort is _CONFIGURED_EFFORT:
         effort = app.config.get("GEMINI_REASONING_EFFORT")
     if effort:
+        from openai import BadRequestError  # slow to import: see load_openai()
+
         try:
             return client.chat.completions.create(reasoning_effort=effort, **kwargs)
         except BadRequestError:

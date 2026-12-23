@@ -45,6 +45,10 @@ def init_sentry():
     Start Sentry if enabled and a DSN is set. Call before creating the Flask
     app so the Flask integration can hook in.
 
+    Sentry's other automatic integrations wait for enable_sentry_integrations():
+    its OpenAI one imports the whole openai package, which more than doubles the
+    app's start-up time.
+
     Returns:
         True if Sentry is active
     """
@@ -52,12 +56,16 @@ def init_sentry():
     if not (Config.MONITORING_ENABLED and Config.SENTRY_DSN and sentry_sdk):
         return False
     try:
+        from sentry_sdk.integrations.flask import FlaskIntegration
+
         sentry_sdk.init(
             dsn=Config.SENTRY_DSN,
             environment=Config.MONITORING_ENVIRONMENT,
             release=os.environ.get("VERCEL_GIT_COMMIT_SHA"),
             send_default_pii=False,
             traces_sampler=_traces_sampler,
+            integrations=[FlaskIntegration()],
+            auto_enabling_integrations=False,
         )
         _sentry_active = True
     except Exception as err:
@@ -65,13 +73,34 @@ def init_sentry():
     return _sentry_active
 
 
+def enable_sentry_integrations():
+    """
+    Switch on the integrations init_sentry() left out (OpenAI, HTTP clients and
+    whatever else Sentry finds installed), so it records the same as if they had
+    been on from the start. No-op unless Sentry is active. Never raises.
+    """
+    if not _sentry_active:
+        return
+    try:
+        from sentry_sdk.integrations import setup_integrations
+
+        client = sentry_sdk.get_client()
+        added = setup_integrations([], with_auto_enabling_integrations=True)
+        # Keep the ones already running, such as Flask
+        client.integrations = {**added, **client.integrations}
+    except Exception as err:
+        print(f"[WARN] Some Sentry integrations are off: {err}")
+
+
 def get_openai_class():
     """
     Return the OpenAI client class used for Gemini calls. When Langfuse is
     configured, importing langfuse.openai patches the client so each call is
-    traced; otherwise this is the plain openai.OpenAI.
+    traced; otherwise this is the plain openai.OpenAI. Slow on the first call
+    (it imports openai), so the app does not call it while starting.
     """
     global _langfuse_active
+    enable_sentry_integrations()
     if (
         Config.MONITORING_ENABLED
         and Config.LANGFUSE_PUBLIC_KEY
