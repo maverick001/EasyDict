@@ -1237,7 +1237,7 @@ class TestMonitoring:
         if skip_db:
             env['SKIP_DB'] = 'true'
         code = (
-            "import sys; import app; import utils.monitoring as m; "
+            "import sys; import app; app.load_openai(); import utils.monitoring as m; "
             "print(m._sentry_active, m._langfuse_active, 'langfuse.openai' in sys.modules)"
         )
         result = subprocess.run(

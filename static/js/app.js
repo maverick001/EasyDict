@@ -20,6 +20,7 @@ const AppState = {
     wordHistory: [],  // Store modification history for current word
     dailyProgress: 0,  // Daily activity counter (resets at midnight)
     dailyTarget: 100,  // Daily goal; replaced by the saved setting from /api/daily-count
+    dailyDataLoaded: false,  // True once the daily count and word debt have been read
     countedWordIds: new Set(),  // Track which words were counted today (max 1 per word per day)
     totalDebt: 0,
     debtBreakdown: [],
@@ -187,11 +188,9 @@ document.addEventListener('DOMContentLoaded', function () {
     // Initialize GUI theme from localStorage
     initializeGuiTheme();
 
-    // Initialize daily progress counter
-    initializeDailyCounter();
-
-    // Load debt data
-    loadDebtData();
+    // The daily count and word debt load with the first word (loadDailyData),
+    // since the welcome page doesn't show them
+    scheduleMidnightReset();
 
     // Load categories, then jump straight to a word if we were sent here
     // from the quiz page's "Edit in Vocabulary" button (?word_id=123)
@@ -1360,6 +1359,8 @@ let latestWordRequestId = 0;
  * Load a specific word from a category by index
  */
 async function loadWord(category, index) {
+    if (!dailyDataRequest) loadDailyData();
+
     // Holding an arrow key starts many loads at once, and their responses can
     // arrive out of order. Only the most recent request may update the card;
     // an older response landing late would put back a word already passed.
@@ -3149,6 +3150,19 @@ function displayHistoricalVersion(historyRecord) {
 // Daily Progress Counter Functions
 // ============================================
 
+// Resolves when the latest loadDailyData() is done; null until the first one
+let dailyDataRequest = null;
+
+/**
+ * Load the daily count and word debt. A call made while an earlier one is
+ * running reads them again afterwards, so the newest numbers are shown.
+ */
+function loadDailyData() {
+    dailyDataRequest = Promise.resolve(dailyDataRequest)
+        .then(() => Promise.all([initializeDailyCounter(), loadDebtData()]))
+        .then(() => { AppState.dailyDataLoaded = true; });
+}
+
 /**
  * Initialize daily progress counter from the database
  * This ensures the counter is consistent across all browsers
@@ -3174,12 +3188,7 @@ async function initializeDailyCounter() {
         AppState.dailyProgress = 0;
     }
 
-    // Reset countedWordIds for this browser session
-    // (used to prevent redundant API calls within the same session)
-    AppState.countedWordIds = new Set();
-
     updateDailyCounterDisplay();
-    scheduleMidnightReset();
 }
 
 /**
@@ -3196,6 +3205,14 @@ function incrementDailyCounter(wordId) {
 
     // Add word to counted set and increment counter
     AppState.countedWordIds.add(wordId);
+
+    // Totals not loaded yet (such as a word added from the welcome page): the
+    // server has already counted this word, so read its totals, don't add one
+    if (!AppState.dailyDataLoaded) {
+        loadDailyData();
+        return;
+    }
+
     AppState.dailyProgress++;
 
     // If user has exceeded the daily target, decrement total debt (it may go
