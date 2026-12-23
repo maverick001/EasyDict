@@ -28,7 +28,7 @@ tzdata>=2024.1
 openai>=1.0.0
 
 # Image Processing
-Pillow==10.1.0
+Pillow==13.0.0
 
 # Security - Rate Limiting
 Flask-Limiter==3.5.0
