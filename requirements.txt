@@ -6,7 +6,7 @@ Flask==3.0.0
 Werkzeug==3.0.1
 
 # MySQL Database Connector
-mysql-connector-python==8.2.0
+mysql-connector-python==9.1.0
 
 # Environment Variables Management
 python-dotenv==1.0.0
