@@ -9,7 +9,7 @@ Werkzeug==3.0.1
 mysql-connector-python==8.2.0
 
 # Environment Variables Management
-python-dotenv==1.0.0
+python-dotenv==1.2.2
 
 # Additional Utilities
 requests>=2.31.0
