@@ -2517,9 +2517,10 @@ def add_word_category(word_id):
         )
         categories = [row["category"] for row in cursor.fetchall()]
 
-        # Update category counts
+        # Update category counts and log daily activity
         try:
             cursor.callproc("update_category_counts")
+            increment_daily_counter(cursor, word_id)
             conn.commit()
         except Exception:
             pass  # Non-critical

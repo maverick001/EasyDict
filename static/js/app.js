@@ -3229,6 +3229,15 @@ function incrementDailyCounter(wordId) {
 }
 
 /**
+ * Show the server's count after an action it has just counted (or not, if the
+ * word was already counted today), rather than guessing in the browser.
+ */
+function refreshDailyCounter(wordId) {
+    AppState.countedWordIds.add(wordId);
+    loadDailyData();
+}
+
+/**
  * Save daily progress to localStorage
  */
 function saveDailyProgress() {
@@ -3553,8 +3562,7 @@ async function addWordToCategory() {
         if (data.success) {
             console.log(`✅ ${data.message}`);
 
-            // Increment daily progress counter (max once per word per day)
-            incrementDailyCounter(AppState.currentWord.id);
+            refreshDailyCounter(AppState.currentWord.id);
 
             // The endpoint returns the full list, so the pill row updates from
             // the response without refetching the word.
@@ -3701,8 +3709,7 @@ async function performDelete(wordId, categories) {
 async function handleDeleteSuccess(message) {
     console.log(`✅ ${message}`);
 
-    // Increment daily progress counter (max once per word per day)
-    incrementDailyCounter(AppState.currentWord.id);
+    refreshDailyCounter(AppState.currentWord.id);
 
     // Save current category before reloading
     const savedCategory = AppState.currentCategory;
