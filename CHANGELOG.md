@@ -12,6 +12,7 @@
 ### Security
 - **Safer Packages**: upgraded the packages that open uploaded images (Pillow), run the web server (Flask, Werkzeug), talk to the database (MySQL connector) and read settings (python-dotenv), because the old versions had known security flaws. The app works as before.
 ### Fixed
+- **Word Today After Category Changes**: the Word Today badge now shows the saved count after you delete a word from a category or add it to one. Adding a word to another category is now saved to that count; before, the badge went up but the count was lost on reload, and a later delete of that word did not move the badge.
 - **Readable Search Text In Dark Mode**: on desktop, text typed in the vocab page's search box is now light on a dark field in dark mode, like the other text fields. In the Duolingo theme the typed text used to be black on a dark green field, and in the Default theme the box stayed white. The other themes look the same.
 - **Save IPA From The Phone Keyboard**: when you edit a word's IPA on a phone, the key at the bottom right of the keyboard now saves the change, whether it shows as Go or Next. Next used to leave the box without saving. Tapping outside the box still discards the edit.
 - **Missed Quiz Words Come Back First**: in AI_CS, words you missed last time are now asked before the other due words, so the limit of 25 a day can't push them to a later day.
