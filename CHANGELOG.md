@@ -3,6 +3,7 @@
 
 ## [Unreleased]
 ### Changed
+- **Translations Show The Word Type**: Generate now words the Chinese so you can see the part of speech, so an adjective ends in 的 (象征的 rather than 象征着) and an -ed or -ing word that can be an adjective is translated as one. Translations you already saved don't change.
 - **Faster First Visit**: the welcome page now opens sooner when the app hasn't been used for a while. The server no longer loads its AI library or opens every database connection before showing the page; the AI library loads in the background just afterwards. Fonts come from the app instead of Google, and the daily count and word debt load when you open your first word.
 - **Rose Pink Search Box On Phones**: on screens 768px wide or less the search field is now soft rose pink (`#FF9EBB`) with dark rose text instead of green, in every GUI theme and in dark mode. Desktop widths are unchanged.
 - **Plain Image Button Labels**: in the Add New Word popup, the Attach Image and Generate Image buttons no longer have an icon in front of the text. The ✅ still appears once an image is attached.
