@@ -11,7 +11,7 @@
 - **Edit In Vocabulary Uses The Same Tab**: the quiz's Edit in Vocabulary button now opens the word in the tab you are in instead of a new one, so Quiz Me there brings you back to your quiz.
 ### Security
 - **Safer Packages**: upgraded the packages that open uploaded images (Pillow), run the web server (Flask, Werkzeug), talk to the database (MySQL connector) and read settings (python-dotenv), because the old versions had known security flaws. The app works as before.
-- **Login Limit**: the login page now allows 10 requests a minute per IP address instead of 5. A new firewall rule also caps sign-in attempts at 10 a minute across all servers, so the limit can't be got round by reaching a different one.
+- **Login Limit**: the login page now allows 6 requests a minute per IP address instead of 5. A new firewall rule also caps sign-in attempts at 6 a minute across all servers, so the limit can't be got round by reaching a different one.
 ### Fixed
 - **Word Today After Category Changes**: the Word Today badge now shows the saved count after you delete a word from a category or add it to one. Adding a word to another category is now saved to that count; before, the badge went up but the count was lost on reload, and a later delete of that word did not move the badge.
 - **Readable Search Text In Dark Mode**: on desktop, text typed in the vocab page's search box is now light on a dark field in dark mode, like the other text fields. In the Duolingo theme the typed text used to be black on a dark green field, and in the Default theme the box stayed white. The other themes look the same.
