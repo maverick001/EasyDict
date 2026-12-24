@@ -114,7 +114,7 @@ app = Flask(__name__)
 app.config.from_object(Config)
 
 # Initialize rate limiter for login protection
-# 5 attempts per minute per IP - prevents brute force attacks
+# 6 attempts per minute per IP - prevents brute force attacks
 limiter = Limiter(
     get_remote_address,
     app=app,
@@ -264,7 +264,7 @@ def require_login_for_api():
 
 
 @app.route("/login", methods=["GET", "POST"])
-@limiter.limit("5 per minute", error_message="Too many login attempts. Please wait a minute before trying again.")
+@limiter.limit("6 per minute", error_message="Too many login attempts. Please wait a minute before trying again.")
 def login():
     """Login page - checks password against SITE_PASSWORD env var"""
     # If no password set, redirect to main app
