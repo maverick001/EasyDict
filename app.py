@@ -3372,7 +3372,7 @@ def generate_translation():
             prompt = f"What is the English translation for the Chinese word '{word}'? Only list the 2 most common English words or short phrases. Separate them with a Chinese comma (，). Do not include any other explanations. Ensure both words begin with lowercase letters."
         else:
             # English -> Chinese
-            prompt = f"What's the Chinese translation of '{word}'? Only list the 2 most common translations and ignore others. Separate them with a Chinese comma (，). Only list the translations in Chinese characters, no other explanations or phonetics are needed."
+            prompt = f"What's the Chinese translation of '{word}'? Only list the 2 most common translations and ignore others. Both translations must be worded to show the same part of speech as the English word: an adjective ends in 的 (象征的, not 象征着 or 象征), an adverb ends in 地, a verb reads as an action and a noun as a thing. A single word ending in -ed or -ing that can be used as an adjective must be translated as an adjective, not as a verb, so both translations end in 的. Separate them with a Chinese comma (，). Only list the translations in Chinese characters, no other explanations or phonetics are needed."
 
         # Call Gemini API via OpenAI SDK
         response = create_gemini_completion(
