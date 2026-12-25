@@ -1868,14 +1868,35 @@ def build_exact_search_pattern(term):
     return rf"(?<!{word_char}){re.escape(term)}(?!{word_char})"
 
 
+def build_exact_word_pattern(term):
+    """
+    MySQL (ICU) regex matching term as a whole entry in the word column.
+
+    "beer nuts" and "nuts-and-bolts" are other words, so they don't match
+    "nuts". A comma-separated alternative ("nuts, bolts") does, and notes in
+    brackets ("nuts (slang)") are ignored. Case is ignored through the 'i'
+    match type at the call site.
+
+    Args:
+        term: the unquoted search term
+
+    Returns:
+        regex string, passed to the query as a parameter
+    """
+    note = r"(?:[(（][^()（）]*[)）]\s*)*"
+    return rf"(?:^|[,，])\s*{note}{re.escape(term)}\s*{note}(?:$|[,，])"
+
+
 @app.route("/api/words/search", methods=["GET"])
 def search_words():
     """
     Search for words containing a specific sequence
 
     Query Parameters:
-        q: Search query string (required). Wrapped in "" or “”, it matches the
-           exact string as a whole word, case-sensitively.
+        q: Search query string (required). Wrapped in quotes, it is an exact
+           search: a word matches only as a whole entry, ignoring case
+           ("nuts" skips "beer nuts"), and a translation matches the exact
+           string as a whole word, case-sensitively.
 
     Returns:
         JSON response with matching words
@@ -1899,23 +1920,25 @@ def search_words():
         cursor = conn.cursor(dictionary=True)
 
         if exact:
-            # Whole-word, case-sensitive match ('c'), word matches first
+            # Whole-entry match on the word ('i'), whole-word on the
+            # translation ('c'); word matches first
+            word_pattern = build_exact_word_pattern(query)
             pattern = build_exact_search_pattern(query)
             cursor.execute(
                 """
                 SELECT id, word, translation, category, review_count, example_sentence, ipa
                 FROM words
-                WHERE REGEXP_LIKE(word, %s, 'c')
+                WHERE REGEXP_LIKE(word, %s, 'i')
                    OR REGEXP_LIKE(translation, %s, 'c')
                 ORDER BY
                     CASE
-                        WHEN REGEXP_LIKE(word, %s, 'c') THEN 1
+                        WHEN REGEXP_LIKE(word, %s, 'i') THEN 1
                         ELSE 2
                     END,
                     word ASC
                 LIMIT 100
             """,
-                (pattern, pattern, pattern),
+                (word_pattern, pattern, word_pattern),
             )
         else:
             # Search for words containing the query in word OR translation

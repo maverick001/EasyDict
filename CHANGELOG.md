@@ -3,6 +3,7 @@
 
 ## [Unreleased]
 ### Changed
+- **Stricter Exact Search For Words**: a search in quotes such as `'nuts'` no longer matches longer words such as *beer nuts*, *mixed nuts* and *nuts-and-bolts*. Capitals no longer matter, a comma-separated alternative counts, and notes in brackets are ignored. Searching translations works as before.
 - **Translations Show The Word Type**: Generate now words the Chinese so you can see the part of speech, so an adjective ends in 的 (象征的 rather than 象征着) and an -ed or -ing word that can be an adjective is translated as one. Translations you already saved don't change.
 - **Faster First Visit**: the welcome page now opens sooner when the app hasn't been used for a while. The server no longer loads its AI library or opens every database connection before showing the page; the AI library loads in the background just afterwards. Fonts come from the app instead of Google, and the daily count and word debt load when you open your first word.
 - **Rose Pink Search Box On Phones**: on screens 768px wide or less the search field is now soft rose pink (`#FF9EBB`) with dark rose text instead of green, in every GUI theme and in dark mode. Desktop widths are unchanged.

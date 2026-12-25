@@ -1204,6 +1204,33 @@ class TestExactSearchQuery:
         from app import build_exact_search_pattern
         assert r'C\+\+' in build_exact_search_pattern('C++')
 
+    @pytest.mark.parametrize('word, matches', [
+        ('nuts', True),
+        ('Nuts', True),
+        (' nuts ', True),
+        ('nuts, bolts', True),
+        ('bolts，nuts', True),
+        ('nuts (slang)', True),
+        ('（俚） nuts', True),
+        ('beer nuts', False),
+        ('mixed nuts', False),
+        ('nuts-and-bolts', False),
+        ("nuts'", False),
+        ('nutshell', False),
+        ('beer (nuts)', False),
+    ])
+    def test_word_pattern_matches_whole_entries_only(self, word, matches):
+        """Python's re reads this pattern the same way as MySQL's ICU"""
+        import re
+        from app import build_exact_word_pattern
+        found = re.search(build_exact_word_pattern('nuts'), word, re.IGNORECASE)
+        assert bool(found) is matches
+
+    def test_word_pattern_escapes_regex_characters(self):
+        import re
+        from app import build_exact_word_pattern
+        assert re.search(build_exact_word_pattern('C++'), 'c++', re.IGNORECASE)
+
     def test_empty_quoted_search_is_rejected(self):
         """The route refuses "" before touching the database"""
         from app import app
