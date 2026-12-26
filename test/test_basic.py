@@ -1334,7 +1334,10 @@ class TestMonitoring:
         assert response.status_code == 200
         assert response.get_json()[field] == 'fake apple reply'
         assert len(calls) == 1
-        assert set(calls[0]) == {'model', 'messages', 'temperature', 'reasoning_effort'}
+        expected = {'model', 'messages', 'temperature'}
+        if route == '/api/generate-translation':
+            expected.add('reasoning_effort')  # Flash-Lite sentences send none
+        assert set(calls[0]) == expected
 
 
 class TestGeminiClientReuse:
@@ -1460,6 +1463,27 @@ class TestGeminiReasoningEffort:
         create_gemini_completion(client, 'm', 'hello', 'generate-quiz-options', effort='minimal')
         assert 'reasoning_effort' not in calls[0]
         assert calls[1]['reasoning_effort'] == 'minimal'
+
+    @pytest.mark.parametrize('model, effort', [
+        ('gemini-3.5-flash-lite', None),
+        ('gemini-4-hydrogen', 'low'),
+    ])
+    def test_only_flash_lite_sentences_skip_the_configured_effort(self, monkeypatch, model, effort):
+        """Flash-Lite sentences use the model's own default; Hydrogen keeps 'low'"""
+        import app as app_module
+        monkeypatch.setitem(app_module.app.config, 'GEMINI_REASONING_EFFORT', 'low')
+        monkeypatch.setitem(app_module.app.config, 'GEMINI_API_KEY', 'test-key')
+        calls = []
+        message = type('Message', (), {'content': 'An apple a day.'})()
+        reply = type('Response', (), {'choices': [type('Choice', (), {'message': message})()]})()
+        fake = self._client(calls, lambda kwargs: reply)
+        monkeypatch.setattr(app_module, 'gemini_client', lambda: fake)
+        client = app_module.app.test_client()
+        with client.session_transaction() as sess:
+            sess['logged_in'] = True
+        response = client.post('/api/generate-sample', json={'word': 'apple', 'model': model})
+        assert response.status_code == 200
+        assert calls[0].get('reasoning_effort') == effort
 
     def test_other_errors_are_not_retried(self, monkeypatch):
         """Only a 400 response is retried; any other error reaches the route unchanged"""
@@ -1906,7 +1930,7 @@ class TestModelSpecificSamplePrompt:
         class FakeResponse:
             choices = [FakeChoice()]
 
-        def fake_completion(client, model, prompt, trace_name):
+        def fake_completion(client, model, prompt, trace_name, **kwargs):
             sent.append((model, prompt))
             return FakeResponse()
 
