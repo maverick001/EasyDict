@@ -14,6 +14,7 @@
 - **Edit In Vocabulary Uses The Same Tab**: the quiz's Edit in Vocabulary button now opens the word in the tab you are in instead of a new one, so Quiz Me there brings you back to your quiz.
 - **Quicker Add After A Search**: when a search finds nothing, the translation and example sentence now start generating straight away, so the Add Word card has them sooner. Each such search uses Gemini, even if you don't add the word.
 ### Security
+- **Debugger Off On Local Runs**: running the app on your own computer no longer offers the in-browser debugger, which could run code on that computer for anyone on the network who got past its PIN. Auto-reload and phone access work as before; the live site is not affected.
 - **Safer Packages**: upgraded the packages that open uploaded images (Pillow), run the web server (Flask, Werkzeug), talk to the database (MySQL connector) and read settings (python-dotenv), because the old versions had known security flaws. The app works as before.
 - **Login Limit**: the login page now allows 6 requests a minute per IP address instead of 5. A new firewall rule also caps sign-in attempts at 6 a minute, counted by Vercel in each region, so reaching a different server there does not reset the count.
 ### Fixed
