@@ -36,7 +36,7 @@ from utils.settings import (
     validate_settings,
     zero_fill_history,
 )
-from utils.sample_prompts import build_sample_prompt, build_retry_prompt
+from utils.sample_prompts import MODEL_FLASH_LITE, build_sample_prompt, build_retry_prompt
 from utils.quiz_options import EXTRA_OPTIONS, build_options_prompt, parse_options_reply
 from utils.quiz_schedule import (
     CREATE_QUIZ_ANSWERS_TABLE_SQL,
@@ -3186,11 +3186,17 @@ def generate_sample_sentence():
         # write a plain sentence (see utils/sample_prompts.py)
         prompt = build_sample_prompt(model, word, data.get("existing"))
 
+        # Flash-Lite writes a sentence in about half the time at its own default
+        # effort, with no thinking; other models keep the configured one
+        effort = "" if model == MODEL_FLASH_LITE else _CONFIGURED_EFFORT
+
         rejected = ""
         attempt_prompt = prompt
         for _ in range(SAMPLE_SENTENCE_ATTEMPTS):
             # Call Gemini API via OpenAI SDK
-            response = create_gemini_completion(client, model, attempt_prompt, "generate-sample")
+            response = create_gemini_completion(
+                client, model, attempt_prompt, "generate-sample", effort=effort
+            )
             content = response.choices[0].message.content if response.choices else None
             # Clean up potential thinking process output
             sentence = clean_gemini_response((content or "").strip())

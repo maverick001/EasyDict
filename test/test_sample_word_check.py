@@ -79,7 +79,7 @@ def generate(monkeypatch):
     def run(*replies, **extra):
         queue = list(replies)
 
-        def fake_completion(client, model, prompt, trace_name):
+        def fake_completion(client, model, prompt, trace_name, **kwargs):
             prompts.append(prompt)
             return reply(queue.pop(0))
 
