@@ -4497,4 +4497,6 @@ if __name__ == "__main__":
     print(f"  [DEBUG] Debug mode: {app.config['DEBUG']}")
     print("=" * 50 + "\n")
 
-    app.run(host="0.0.0.0", port=5001, debug=app.config["DEBUG"])
+    # The server listens on the network (for phone testing), so the debugger,
+    # which can run code on this PC, stays off. Auto-reload still follows DEBUG.
+    app.run(host="0.0.0.0", port=5001, debug=app.config["DEBUG"], use_debugger=False)
