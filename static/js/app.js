@@ -2496,10 +2496,49 @@ async function navigateToExistingWord(category, wordId) {
     }
 }
 
+/** POST a Generate request and read the JSON reply. */
+async function postGeneration(url, body) {
+    const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(body)
+    });
+    return response.json();
+}
+
+/** The reply fetched early if it succeeded, else a fresh request. */
+async function generationReply(early, url, body) {
+    const data = await early;
+    return data && data.success ? data : postGeneration(url, body);
+}
+
+/**
+ * A search found nothing: start what clicking Add would generate, so it is
+ * ready, or on its way, when the Add Word card opens.
+ */
+function prefetchNewWord(query) {
+    const word = query.trim();
+    const early = (url, body) => postGeneration(url, body).catch(() => null);
+    const translate = mode => early('/api/generate-translation', {
+        word: word,
+        model: document.getElementById('transModelSelect')?.value || 'gemini-3.5-flash-lite',
+        mode: mode
+    });
+
+    if (isChineseWord(word)) return { translation: translate('reverse') };
+    if (!isEnglishWord(word)) return {};
+    return {
+        translation: translate('normal'),
+        sample: early('/api/generate-sample', { word: word, existing: [] })
+    };
+}
+
 /**
  * Generate sample sentence for new word using Gemini
  */
-async function generateNewWordSample({ quiet = false } = {}) {
+async function generateNewWordSample({ quiet = false, early = null } = {}) {
     const word = Elements.newWord.value.trim();
     const setStatus = (text, className) => {
         if (quiet) return;
@@ -2519,15 +2558,8 @@ async function generateNewWordSample({ quiet = false } = {}) {
         Elements.generateNewSampleBtn.textContent = 'Generating...';
         setStatus('⏳ Generating sample sentence...', 'form-status');
 
-        const response = await fetch('/api/generate-sample', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({ word: word, existing: splitSentences(Elements.newSample.value) })
-        });
-
-        const data = await response.json();
+        const data = await generationReply(early, '/api/generate-sample',
+            { word: word, existing: splitSentences(Elements.newSample.value) });
 
         if (data.success && data.sentence) {
             // Get current sample sentences
@@ -2587,7 +2619,7 @@ function isChineseWord(text) {
  * Generate Chinese translation for new word using Gemini
  * Also supports reverse generation (Chinese -> English) if Word is empty and Translation is filled
  */
-async function generateNewWordTranslation({ quiet = false } = {}) {
+async function generateNewWordTranslation({ quiet = false, early = null } = {}) {
     const word = Elements.newWord.value.trim();
     const setStatus = (text, className) => {
         if (quiet) return;
@@ -2622,19 +2654,11 @@ async function generateNewWordTranslation({ quiet = false } = {}) {
         const modelSelect = document.getElementById('transModelSelect');
         const selectedModel = modelSelect ? modelSelect.value : 'gemini-3.5-flash-lite';
 
-        const response = await fetch('/api/generate-translation', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-                word: sourceText,
-                model: selectedModel,
-                mode: mode
-            })
+        const data = await generationReply(early, '/api/generate-translation', {
+            word: sourceText,
+            model: selectedModel,
+            mode: mode
         });
-
-        const data = await response.json();
 
         if (data.success && data.translation) {
 
@@ -2688,13 +2712,13 @@ async function generateNewWordTranslation({ quiet = false } = {}) {
  * example sentence at the same time. They are independent, so a failure of one
  * keeps the other; the status line reports both together.
  */
-async function generateNewWordTranslationAndSample() {
+async function generateNewWordTranslationAndSample(prefetch = {}) {
     Elements.addWordStatus.textContent = '⏳ Generating translation and sample sentence...';
     Elements.addWordStatus.className = 'form-status';
 
     const [translation, sample] = await Promise.all([
-        generateNewWordTranslation({ quiet: true }),
-        generateNewWordSample({ quiet: true })
+        generateNewWordTranslation({ quiet: true, early: prefetch.translation }),
+        generateNewWordSample({ quiet: true, early: prefetch.sample })
     ]);
 
     if (translation.ok && sample.ok) {
@@ -2948,6 +2972,8 @@ function displaySearchResults(data) {
             </div>
         `;
 
+        const prefetch = prefetchNewWord(data.query);
+
         // Add event listener for the new button
         setTimeout(() => {
             const addBtn = document.getElementById('addSearchWordBtn');
@@ -2958,14 +2984,14 @@ function displaySearchResults(data) {
                     if (isChineseWord(data.query)) {
                         // Chinese query goes into Translation; AI fills the English Word
                         Elements.newTranslation.value = data.query;
-                        generateNewWordTranslation();
+                        generateNewWordTranslation({ early: prefetch.translation });
                     } else {
                         // Pre-fill word
                         Elements.newWord.value = data.query;
                         // Auto-generate the translation and an example sentence
                         // only for English words
                         if (isEnglishWord(Elements.newWord.value)) {
-                            generateNewWordTranslationAndSample();
+                            generateNewWordTranslationAndSample(prefetch);
                         }
                     }
                 });
